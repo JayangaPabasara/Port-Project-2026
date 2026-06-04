@@ -1,0 +1,33 @@
+# Maven build output
+target/
+
+# H2 development database files
+data/
+*.mv.db
+*.trace.db
+
+# Environment / secrets — never commit these
+.env
+.env.*
+!.env.example
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+*.class
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Log files
+*.log
+logs/
+
+# Ad-hoc test snapshots
+*.json
+
+# Spring Boot profiles with real credentials
+application-mysql.properties
+application-prod.properties
