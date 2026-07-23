@@ -1,0 +1,95 @@
+package com.targetbonus.model;
+
+import jakarta.persistence.*;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "non_labour_entries",
+    uniqueConstraints = @UniqueConstraint(
+        columnNames = {"emp_no", "work_date"}
+    ))
+public class NonLabourEntry {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "emp_no", nullable = false)
+    private Integer empNo;
+
+    @Column(name = "work_date", nullable = false)
+    private LocalDate workDate;
+
+    @Column(name = "first_slab", precision = 10, scale = 2, nullable = false)
+    private BigDecimal firstSlab;
+
+    @Column(name = "second_slab", precision = 10, scale = 2, nullable = false)
+    private BigDecimal secondSlab;
+
+    @Column(name = "bonus_amount", precision = 10, scale = 2)
+    private BigDecimal bonusAmount;
+
+    @Column(name = "processed_flag", length = 1)
+    private String processedFlag;
+
+    @Column(name = "processed_month")
+    private Integer processedMonth;
+
+    @Column(name = "processed_year")
+    private Integer processedYear;
+
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "created_by", length = 100)
+    private String createdBy;
+
+    public NonLabourEntry() {}
+
+    @PrePersist
+    protected void onCreate() {
+        createdAt = LocalDateTime.now();
+        if (firstSlab != null && secondSlab != null) {
+            bonusAmount = firstSlab.multiply(new BigDecimal("0.50"))
+                .add(secondSlab.multiply(new BigDecimal("0.75")))
+                .setScale(2, RoundingMode.HALF_UP);
+        }
+    }
+
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+
+    public Integer getEmpNo() { return empNo; }
+    public void setEmpNo(Integer empNo) { this.empNo = empNo; }
+
+    public LocalDate getWorkDate() { return workDate; }
+    public void setWorkDate(LocalDate workDate) { this.workDate = workDate; }
+
+    public BigDecimal getFirstSlab() { return firstSlab; }
+    public void setFirstSlab(BigDecimal firstSlab) { this.firstSlab = firstSlab; }
+
+    public BigDecimal getSecondSlab() { return secondSlab; }
+    public void setSecondSlab(BigDecimal secondSlab) { this.secondSlab = secondSlab; }
+
+    public BigDecimal getBonusAmount() { return bonusAmount; }
+    public void setBonusAmount(BigDecimal bonusAmount) { this.bonusAmount = bonusAmount; }
+
+    public String getProcessedFlag() { return processedFlag; }
+    public void setProcessedFlag(String processedFlag) { this.processedFlag = processedFlag; }
+
+    public Integer getProcessedMonth() { return processedMonth; }
+    public void setProcessedMonth(Integer processedMonth) { this.processedMonth = processedMonth; }
+
+    public Integer getProcessedYear() { return processedYear; }
+    public void setProcessedYear(Integer processedYear) { this.processedYear = processedYear; }
+
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public String getCreatedBy() { return createdBy; }
+    public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
+}

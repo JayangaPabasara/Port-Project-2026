@@ -1,144 +1,92 @@
 package com.targetbonus;
 
+import com.targetbonus.model.PayOffice;
+import com.targetbonus.model.SystemSetting;
+import com.targetbonus.model.User;
+import com.targetbonus.repository.PayOfficeRepository;
+import com.targetbonus.repository.SystemSettingRepository;
+import com.targetbonus.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-import com.targetbonus.model.User;
-import com.targetbonus.model.Vessel;
-import com.targetbonus.model.CargoType;
-import com.targetbonus.model.DailyTransaction;
-import com.targetbonus.model.SlabConfiguration;
-import com.targetbonus.repository.UserRepository;
-import com.targetbonus.repository.VesselRepository;
-import com.targetbonus.repository.CargoTypeRepository;
-import com.targetbonus.repository.DailyTransactionRepository;
-import com.targetbonus.repository.SlabConfigurationRepository;
-import com.targetbonus.service.UserService;
-
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.util.List;
+import java.time.LocalDateTime;
+import java.util.Optional;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
 
-    @Autowired
-    private UserService userService;
-
-    @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private VesselRepository vesselRepository;
-
-    @Autowired
-    private CargoTypeRepository cargoTypeRepository;
-
-    @Autowired
-    private DailyTransactionRepository dailyTransactionRepository;
-
-    @Autowired
-    private SlabConfigurationRepository slabConfigurationRepository;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
+    @Autowired private UserRepository userRepository;
+    @Autowired private PayOfficeRepository payOfficeRepository;
+    @Autowired private SystemSettingRepository systemSettingRepository;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     @Override
-    public void run(String... args) throws Exception {
-        // Always ensure Super Admin exists with correct password
-        var existingUser = userRepository.findByUsername("superadmin");
-        
-        if (existingUser.isEmpty()) {
-            // Create new super admin
-            userService.createUser("superadmin", "admin123", User.Role.SUPER_ADMIN);
-            System.out.println("==========================================");
-            System.out.println("Super Admin Created Successfully!");
-            System.out.println("Username: superadmin");
-            System.out.println("Password: admin123");
-            System.out.println("==========================================");
-        } else {
-            // Update existing super admin password to ensure it's correct
-            User user = existingUser.get();
-            String encodedPassword = passwordEncoder.encode("admin123");
-            user.setPassword(encodedPassword);
-            user.setRole(User.Role.SUPER_ADMIN);
-            userRepository.save(user);
-            
-            // Verify password
-            boolean matches = passwordEncoder.matches("admin123", user.getPassword());
-            System.out.println("==========================================");
-            System.out.println("Super Admin Updated!");
-            System.out.println("Username: superadmin");
-            System.out.println("Password: admin123");
-            System.out.println("Password Matches: " + matches);
-            System.out.println("Password Hash: " + user.getPassword());
-            System.out.println("==========================================");
+    public void run(String... args) {
+
+        // ── Step 1: Fix any legacy role names via raw SQL (no JPA enum mapping) ──
+        // This must run BEFORE any userRepository call to avoid Hibernate enum errors.
+        migrateLegacyRoles();
+
+        // ── Step 2: Seed default pay office ──────────────────────────────────────
+        if (payOfficeRepository.count() == 0) {
+            payOfficeRepository.save(new PayOffice("BQ"));
         }
 
-        // --- Seed a test Vessel (vessel number '12') and a DailyTransaction in January 2026 if not present ---
-        String testVesselNumber = "12";
-        if (!vesselRepository.existsByVesselNumber(testVesselNumber)) {
-            Vessel v = new Vessel(testVesselNumber, "Test Vessel 12", LocalDate.of(2026,1,10), null, 0.0);
-            vesselRepository.save(v);
-            System.out.println("Seeded test vessel with vesselNumber=12");
+        // ── Step 3: Seed data entry lock setting ──────────────────────────────────
+        if (systemSettingRepository.count() == 0) {
+            SystemSetting lock = new SystemSetting();
+            lock.setSettingKey("DATA_ENTRY_LOCKED");
+            lock.setSettingValue("false");
+            lock.setUpdatedAt(LocalDateTime.now());
+            lock.setUpdatedBy("system");
+            systemSettingRepository.save(lock);
         }
 
-        Vessel vessel = vesselRepository.findByVesselNumber(testVesselNumber).orElse(null);
-        if (vessel != null) {
-            // Ensure a cargo type exists
-            String defaultCargoCode = "DEFAULT";
-            CargoType cargoType = cargoTypeRepository.findByCargoCode(defaultCargoCode).orElse(null);
-            if (cargoType == null) {
-                cargoType = new CargoType(defaultCargoCode, "Default seeded cargo type", CargoType.EmployeeGroup.LABOUR);
-                cargoType.setCreatedBy(userRepository.findByUsername("superadmin").orElse(null));
-                cargoTypeRepository.save(cargoType);
-                System.out.println("Seeded default CargoType");
-            }
+        // ── Step 4: Ensure the admin user exists ─────────────────────────────────
+        Optional<User> existingAdmin = userRepository.findByUsername("admin");
+        if (existingAdmin.isEmpty()) {
+            User admin = new User();
+            admin.setUsername("admin");
+            admin.setPassword(passwordEncoder.encode("admin123"));
+            admin.setRole(User.Role.ADMIN);
+            admin.setFullName("System Administrator");
+            admin.setCreatedAt(LocalDateTime.now());
+            userRepository.save(admin);
+            System.out.println("==============================================");
+            System.out.println("Admin user created successfully");
+            System.out.println("Username: admin  |  Password: admin123");
+            System.out.println("==============================================");
+        }
 
-            // Check for daily transactions in Jan 2026 for this vessel
-            LocalDate start = LocalDate.of(2026,1,1);
-            LocalDate end = LocalDate.of(2026,1,31);
-            List<DailyTransaction> txs = dailyTransactionRepository.findByVesselAndTransactionDateBetween(vessel, start, end);
-            if (txs == null || txs.isEmpty()) {
-                DailyTransaction dt = new DailyTransaction();
-                dt.setTransactionDate(LocalDate.of(2026,1,15));
-                dt.setCargoType(cargoType);
-                dt.setTonnage(new BigDecimal("1200.000"));
-                dt.setWorkingHours(new BigDecimal("8.5"));
-                dt.setSlab1(new BigDecimal("100.000"));
-                dt.setSlab2(new BigDecimal("600.000"));
-                dt.setRatePerTon(new BigDecimal("50.0000"));
-                dt.setCalculatedBonus(new BigDecimal("0.00"));
-                dt.setEnteredBy(userRepository.findByUsername("superadmin").orElse(null));
-                dt.setVessel(vessel);
-                dailyTransactionRepository.save(dt);
-                System.out.println("Seeded DailyTransaction for vessel 12 on 2026-01-15");
-            } else {
-                System.out.println("DailyTransaction already present for vessel 12 in Jan 2026");
-            }
+        // Nothing else. No test vessels, no cargo types,
+        // no daily transactions, no slab configs, no legacy users.
+    }
 
-            // Seed Slab Configurations for "DEFAULT" cargo if not present
-            List<SlabConfiguration> slabs = slabConfigurationRepository.findByCargoTypeAndIsActiveTrueOrderBySlabOrderAsc(cargoType);
-            if (slabs.isEmpty()) {
-                SlabConfiguration slab1 = new SlabConfiguration(
-                    cargoType,
-                    1, // slabOrder
-                    new BigDecimal("100.000"), // limitTons for slab 1
-                    new BigDecimal("1.5") // ratePerKg for slab 1
-                );
-
-                SlabConfiguration slab2 = new SlabConfiguration(
-                    cargoType,
-                    2, // slabOrder
-                    new BigDecimal("500.000"), // limitTons for slab 2
-                    new BigDecimal("2.5") // ratePerKg for slab 2
-                );
-
-                slabConfigurationRepository.saveAll(List.of(slab1, slab2));
-                System.out.println("Seeded SlabConfiguration for DEFAULT CargoType");
-            }
+    /**
+     * Widens the role column (in case it is a MySQL ENUM type from old deployments)
+     * and renames old role values to the current names.
+     * Runs via JdbcTemplate so it never pollutes a JPA transaction context.
+     */
+    private void migrateLegacyRoles() {
+        try {
+            jdbcTemplate.execute(
+                "ALTER TABLE users MODIFY COLUMN role VARCHAR(30) NOT NULL");
+        } catch (Exception e) {
+            // Column already wide enough — ignore
+        }
+        try {
+            jdbcTemplate.update(
+                "UPDATE users SET role = 'DATA_ENTRY' WHERE role = 'CLERK'");
+            jdbcTemplate.update(
+                "UPDATE users SET role = 'PAYMENT_OFFICER' " +
+                "WHERE role = 'ADMIN' " +
+                "AND username != 'admin' AND username != 'superadmin'");
+        } catch (Exception e) {
+            System.out.println("Role migration note: " + e.getMessage());
         }
     }
 }

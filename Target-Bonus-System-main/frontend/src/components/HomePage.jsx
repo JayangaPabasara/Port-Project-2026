@@ -1,18 +1,17 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Ship, Users, FileText, Package, CreditCard, Zap, ShieldCheck, ChevronRight, Activity } from 'lucide-react';
+import { Tag, UserCircle, FileSpreadsheet, CreditCard, Zap, ShieldCheck, ChevronRight, Activity } from 'lucide-react';
 import useCurrentUser from '../utils/useCurrentUser';
 
 const HomePage = () => {
   const navigate = useNavigate();
-  const { user, isSuperAdmin } = useCurrentUser();
-  const superAdmin = isSuperAdmin();
+  const { user, isAdmin } = useCurrentUser();
+  const superAdmin = isAdmin();
 
   const adminCards = [
-    { title: 'Vessel Information', desc: 'Manage and track vessel dockings and schedules.', icon: <Ship size={28} />, path: '/vessel-information', color: 'from-cyan-500 to-blue-600' },
-    { title: 'Labour Information', desc: 'Full access to workforce records and assignments.', icon: <Users size={28} />, path: '/labour-information', color: 'from-blue-500 to-indigo-600' },
-    { title: 'Non-Labour Info', desc: 'Specialised staff documentation and management.', icon: <FileText size={28} />, path: '/non-labour-information', color: 'from-indigo-500 to-purple-600' },
-    { title: 'Cargo Information', desc: 'Real-time inventory and manifest management.', icon: <Package size={28} />, path: '/cargo-information', color: 'from-purple-500 to-fuchsia-600' },
+    { title: 'Employee Category', desc: 'Define employee category codes and designations.', icon: <Tag size={28} />, path: '/master-files/employee-category', color: 'from-cyan-500 to-blue-600' },
+    { title: 'Employee', desc: 'Register and manage labour and non-labour employees.', icon: <UserCircle size={28} />, path: '/master-files/employee', color: 'from-blue-500 to-indigo-600' },
+    { title: 'Rate File', desc: 'Define cargo target rates used for bonus calculation.', icon: <FileSpreadsheet size={28} />, path: '/master-files/rate-file', color: 'from-indigo-500 to-purple-600' },
   ];
 
   if (!user) return <div className="min-h-screen bg-[#020617] flex items-center justify-center text-cyan-500 font-black tracking-widest uppercase">Initializing...</div>;
@@ -32,7 +31,7 @@ const HomePage = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-20">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-20">
           {superAdmin ? (
             adminCards.map((card, idx) => (
               <div

@@ -11,6 +11,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
   background-color: #020617;
   color: #ffffff;
+  transition: background-color 0.3s ease;
 }
 
 code {
@@ -33,3 +34,47 @@ code {
 .animate-fade-in-up {
   animation: fade-in-up 0.5s ease-out;
 }
+
+#theme-wrapper {
+  min-height: 100vh;
+}
+
+#theme-wrapper.light-mode {
+  filter: invert(0.93) hue-rotate(180deg);
+  background-color: #f1f5f9;
+}
+
+/* ── Navbar and Footer stay dark in both themes ─────────────
+   The parent #theme-wrapper.light-mode inverts everything.
+   These two counter-invert nav and footer back to dark so
+   they remain unchanged regardless of active theme. */
+
+#theme-wrapper.light-mode nav,
+#theme-wrapper.light-mode footer {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* Images/logos inside nav or footer: the nav's counter-filter
+   brings them back, so reset the extra img rule to prevent
+   a third filter layer from being applied. */
+#theme-wrapper.light-mode nav img,
+#theme-wrapper.light-mode footer img {
+  filter: none;
+}
+
+#theme-wrapper.light-mode img,
+#theme-wrapper.light-mode video,
+#theme-wrapper.light-mode canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+#theme-wrapper.light-mode .recharts-surface {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+#theme-wrapper.light-mode ::-webkit-scrollbar-track { background: #e2e8f0; }
+#theme-wrapper.light-mode ::-webkit-scrollbar-thumb { background: #94a3b8; }
+#theme-wrapper.light-mode ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+/* ThemeToggle sits OUTSIDE #theme-wrapper so it needs no counter-inversion.
+   Remove the old .theme-toggle-btn rule entirely. */

@@ -1,100 +1,431 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
+import {
+  Download, ChevronDown, FileText, FileSpreadsheet, RefreshCw
+} from 'lucide-react';
 import api from '../../utils/axiosConfig';
-import { BarChart2, CalendarRange, Download } from 'lucide-react';
+import useCurrentUser from '../../utils/useCurrentUser';
+
+const MONTHS = [
+  'January','February','March','April','May','June',
+  'July','August','September','October','November','December'
+];
 
 const MonthlyReport = () => {
+  const { user } = useCurrentUser();
   const now = new Date();
-  const [records, setRecords] = useState([]);
-  const [summary, setSummary] = useState(null);
-  const [status, setStatus] = useState('');
-  const [filters, setFilters] = useState({ employeeId: '', month: now.getMonth() + 1, year: now.getFullYear() });
 
-  const fetchData = async (f) => {
-    if (!f.employeeId) { setStatus('Enter an Employee ID to view the report.'); return; }
-    setStatus('');
+  const [month, setMonth]         = useState(now.getMonth() + 1);
+  const [year, setYear]           = useState(now.getFullYear());
+  const [payOffice, setPayOffice] = useState('ALL');
+  const [payOffices, setPayOffices] = useState([]);
+  const [rows, setRows]           = useState([]);
+  const [loading, setLoading]     = useState(false);
+  const [status, setStatus]       = useState({ error: '', info: '' });
+  const [showFmt, setShowFmt]     = useState(false);
+  const fmtRef = useRef(null);
+
+  // Close format dropdown on outside click
+  useEffect(() => {
+    const h = (e) => {
+      if (fmtRef.current && !fmtRef.current.contains(e.target)) setShowFmt(false);
+    };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, []);
+
+  // Load available pay offices when month/year changes
+  useEffect(() => {
+    api.get('/api/public/labour-payment/report/pay-offices', { params: { month, year } })
+      .then(r => setPayOffices(r.data || []))
+      .catch(() => setPayOffices([]));
+  }, [month, year]);
+
+  const fetchReport = async () => {
+    setLoading(true);
+    setStatus({ error: '', info: '' });
+    setRows([]);
     try {
-      const [reportRes, listRes] = await Promise.all([
-        api.get('/api/bonus-records/report', { params: f }),
-        api.get('/api/bonus-records', { params: f }),
-      ]);
-      setSummary(reportRes.data);
-      setRecords(listRes.data || []);
-    } catch { setStatus('Unable to load report'); }
+      const res = await api.get('/api/public/labour-payment/report',
+        { params: { month, year, payOffice } });
+      const data = res.data || [];
+      setRows(data);
+      if (data.length === 0) {
+        setStatus({
+          error: '',
+          info: `No processed bonus data for ${MONTHS[month - 1]} ${year}. ` +
+                `Calculate the monthly bonus first in Labour Payment.`
+        });
+      }
+    } catch {
+      setStatus({ error: 'Failed to load report data.', info: '' });
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleInput = (e) => {
-    const { name, value } = e.target;
-    setFilters((p) => ({ ...p, [name]: name === 'employeeId' ? value : Number(value) }));
+  // ── Helpers ─────────────────────────────────────────────────────────────
+  const reportTitle = () =>
+    `${MONTHS[month - 1]} ${year} Target Bonus Payments` +
+    `(Labour / Non Labour) - ${payOffice === 'ALL' ? 'ALL' : payOffice}`;
+
+  const printedDate = () =>
+    new Date().toLocaleDateString('en-GB');
+
+  const generatedBy = () =>
+    user?.userId || user?.username || '';
+
+  const total = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
+
+  // Load logo as data URL for PDF embedding
+  const loadLogo = () =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        c.getContext('2d').drawImage(img, 0, 0);
+        resolve(c.toDataURL('image/png'));
+      };
+      img.onerror = () => resolve(null);
+      img.src = '/SLPA-Logo.png';
+    });
+
+  // ── PDF ─────────────────────────────────────────────────────────────────
+  const generatePDF = async () => {
+    if (!rows.length) {
+      setStatus({ error: 'No data to export. Load the report first.', info: '' });
+      return;
+    }
+    const doc  = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pw   = doc.internal.pageSize.getWidth();
+    const ph   = doc.internal.pageSize.getHeight();
+    const mL   = 14;
+    const mR   = pw - 14;
+
+    // ── Header ────────────────────────────────────────────────────────────
+    const logo = await loadLogo();
+    if (logo) doc.addImage(logo, 'PNG', mL, 8, 18, 18);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(0, 0, 0);
+    doc.text('Target Bonus', mL + 21, 15);
+    doc.text('System',       mL + 21, 21);
+    doc.text('Sri Lanka Ports Authority', mR, 17, { align: 'right' });
+
+    // Blue rule below header
+    doc.setDrawColor(55, 55, 200);
+    doc.setLineWidth(0.5);
+    doc.line(mL, 31, mR, 31);
+
+    // Report title
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text(reportTitle(), mL, 38);
+
+    // ── Table ─────────────────────────────────────────────────────────────
+    // Consistent border config used for BOTH head and body so lines match exactly
+    const borderCfg = { lineColor: [120, 120, 120], lineWidth: 0.2 };
+
+    autoTable(doc, {
+      startY: 43,
+      head: [['EMPNO', 'SERVICENO', 'AMOUNT', 'NAME']],
+      body: [
+        ...rows.map(r => [
+          String(r.empNo),
+          r.serviceNo || '',
+          Number(r.amount).toFixed(2),
+          r.name || '',
+        ]),
+        // Total row
+        ['', '', total.toFixed(2), 'TOTAL'],
+      ],
+
+      // ── Apply same border to ALL cells (fixes mismatching borders) ──────
+      styles: {
+        ...borderCfg,
+        fontSize: 8.5,
+        cellPadding: 2,
+        textColor: [0, 0, 0],
+        font: 'helvetica',
+        fontStyle: 'normal',
+        halign: 'left',
+      },
+      headStyles: {
+        ...borderCfg,               // same lineColor + lineWidth as body
+        fillColor: [255, 255, 255],
+        textColor: [0, 0, 0],
+        fontStyle: 'bold',
+        fontSize: 8.5,
+        cellPadding: 2,
+      },
+      alternateRowStyles: {
+        fillColor: [248, 248, 248],
+      },
+      columnStyles: {
+        0: { cellWidth: 22, halign: 'left' },
+        1: { cellWidth: 38, halign: 'left' },
+        2: { cellWidth: 28, halign: 'right' },
+        3: { cellWidth: 0,  halign: 'left' },  // 0 = fill remaining width
+      },
+
+      // Style total row (last data row)
+      didParseCell: (d) => {
+        if (d.row.index === rows.length) {
+          d.cell.styles.fontStyle = 'bold';
+          d.cell.styles.fillColor = [255, 255, 255];
+        }
+      },
+
+      // Footer on every page
+      didDrawPage: () => {
+        doc.setDrawColor(55, 55, 200);
+        doc.setLineWidth(0.5);
+        doc.line(mL, ph - 18, mR, ph - 18);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(0, 0, 0);
+        doc.text(`Printed Date: ${printedDate()}`, mL, ph - 11);
+        doc.text(`Generated By: ${generatedBy()}`, mR, ph - 11, { align: 'right' });
+      },
+
+      margin: { top: 43, bottom: 25, left: mL, right: 14 },
+      tableWidth: 'auto',
+    });
+
+    const fname =
+      `Labour_Report_${MONTHS[month - 1]}_${year}` +
+      `${payOffice !== 'ALL' ? '_' + payOffice : ''}.pdf`;
+    doc.save(fname);
   };
 
+  // ── Excel ────────────────────────────────────────────────────────────────
+  const generateExcel = () => {
+    if (!rows.length) {
+      setStatus({ error: 'No data to export. Load the report first.', info: '' });
+      return;
+    }
+    const wb = XLSX.utils.book_new();
+    const data = [
+      ['Sri Lanka Ports Authority', '', '', `Printed Date: ${printedDate()}`],
+      [reportTitle()],
+      [],
+      ['EMPNO', 'SERVICENO', 'AMOUNT', 'NAME'],
+      ...rows.map(r => [r.empNo, r.serviceNo || '', Number(r.amount).toFixed(2), r.name || '']),
+      ['', '', total.toFixed(2), 'TOTAL'],
+      [],
+      ['', '', '', `Generated By: ${generatedBy()}`],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    ws['!cols'] = [{ wch: 12 }, { wch: 18 }, { wch: 14 }, { wch: 40 }];
+    ws['!merges'] = [{ s: { r: 1, c: 0 }, e: { r: 1, c: 3 } }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Monthly Report');
+    const fname =
+      `Monthly_Report_${MONTHS[month - 1]}_${year}` +
+      `${payOffice !== 'ALL' ? '_' + payOffice : ''}.xlsx`;
+    XLSX.writeFile(wb, fname);
+  };
+
+  // ── Render ───────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-[#020617] text-white">
-      <div className="max-w-6xl mx-auto px-4 py-10">
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="min-h-screen bg-[#020617] text-slate-300">
+      <div className="max-w-6xl mx-auto px-4 py-12">
+
+        {/* Page title + Generate button */}
+        <div className="flex flex-wrap items-end justify-between gap-6 mb-8">
           <div>
-            <p className="text-cyan-400 text-sm font-semibold flex items-center gap-2"><CalendarRange size={16} /> Monthly Bonus Report</p>
-            <h1 className="text-3xl font-black">Non-Labour Report</h1>
+            <h1 className="text-4xl font-black uppercase italic tracking-tighter text-white">
+              Monthly{' '}
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">
+                Report
+              </span>
+            </h1>
+            <p className="text-slate-500 mt-1">
+              Labour &amp; Non-Labour Target Bonus Payment report.
+            </p>
           </div>
-          <button onClick={() => window.print()} className="w-fit flex items-center gap-2 border border-slate-600 px-6 py-2 rounded-full text-sm font-semibold hover:bg-slate-800 hover:text-white transition-all active:scale-95 text-cyan-400">
-            <Download size={16} /> Print / Save
-          </button>
+
+          {rows.length > 0 && (
+            <div className="relative" ref={fmtRef}>
+              <button
+                onClick={() => setShowFmt(v => !v)}
+                className="flex items-center gap-2 bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-2.5 rounded-full font-semibold text-white text-sm shadow-lg hover:-translate-y-0.5 transition-all active:scale-95"
+              >
+                <Download size={18} />
+                Generate Report
+                <ChevronDown
+                  size={15}
+                  className={`transition-transform duration-200 ${showFmt ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {showFmt && (
+                <div className="absolute right-0 top-full mt-2 bg-[#0f172a] border border-slate-700 rounded-xl shadow-2xl overflow-hidden z-50 min-w-[195px]">
+                  <button
+                    onClick={() => { generatePDF(); setShowFmt(false); }}
+                    className="w-full px-4 py-3 text-left text-sm text-slate-300 hover:bg-slate-800 flex items-center gap-3 transition-colors"
+                  >
+                    <FileText size={16} className="text-red-400" />
+                    Download as PDF
+                  </button>
+                  <div className="border-t border-slate-800" />
+                  <button
+                    onClick={() => { generateExcel(); setShowFmt(false); }}
+                    className="w-full px-4 py-3 text-left text-sm text-slate-300 hover:bg-slate-800 flex items-center gap-3 transition-colors"
+                  >
+                    <FileSpreadsheet size={16} className="text-green-400" />
+                    Download as Excel
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-6 mb-6 shadow-xl space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div className="md:col-span-2">
-              <label className="text-xs text-slate-400">Employee ID</label>
-              <input name="employeeId" value={filters.employeeId} onChange={handleInput} className="mt-1 w-full bg-[#020617] border border-slate-700 rounded px-3 py-2 focus:border-cyan-500 outline-none" placeholder="EMP001" />
-            </div>
+        {/* Filters */}
+        <div className="bg-[#0f172a] border border-slate-800 rounded-3xl p-8 mb-8 shadow-2xl">
+          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-5">
+            Filter Report
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
             <div>
-              <label className="text-xs text-slate-400">Month</label>
-              <select name="month" value={filters.month} onChange={handleInput} className="mt-1 w-full bg-[#020617] border border-slate-700 rounded px-3 py-2 focus:border-cyan-500 outline-none">
-                {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{m.toString().padStart(2, '0')}</option>)}
+              <label className="text-[10px] uppercase font-black tracking-widest text-slate-500 block mb-2">
+                Month
+              </label>
+              <select
+                value={month}
+                onChange={e => { setMonth(Number(e.target.value)); setRows([]); }}
+                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
+              >
+                {MONTHS.map((m, i) => (
+                  <option key={m} value={i + 1}>{m}</option>
+                ))}
               </select>
             </div>
+
             <div>
-              <label className="text-xs text-slate-400">Year</label>
-              <select name="year" value={filters.year} onChange={handleInput} className="mt-1 w-full bg-[#020617] border border-slate-700 rounded px-3 py-2 focus:border-cyan-500 outline-none">
-                {Array.from({ length: 5 }, (_, i) => now.getFullYear() - 2 + i).map((y) => <option key={y} value={y}>{y}</option>)}
+              <label className="text-[10px] uppercase font-black tracking-widest text-slate-500 block mb-2">
+                Year
+              </label>
+              <select
+                value={year}
+                onChange={e => { setYear(Number(e.target.value)); setRows([]); }}
+                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
+              >
+                {Array.from({ length: 5 }, (_, i) => now.getFullYear() - 2 + i).map(y => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
               </select>
+            </div>
+
+            <div>
+              <label className="text-[10px] uppercase font-black tracking-widest text-slate-500 block mb-2">
+                Pay Office
+              </label>
+              <select
+                value={payOffice}
+                onChange={e => { setPayOffice(e.target.value); setRows([]); }}
+                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
+              >
+                <option value="ALL">All Offices</option>
+                {payOffices.map(po => (
+                  <option key={po} value={po}>{po}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-end">
+              <button
+                onClick={fetchReport}
+                disabled={loading}
+                className="w-full bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-3 rounded-xl font-bold text-white text-sm shadow-lg hover:-translate-y-0.5 transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
+                {loading ? 'Loading…' : 'Load Report'}
+              </button>
             </div>
           </div>
-          <button onClick={() => fetchData(filters)} className="w-fit bg-gradient-to-r from-cyan-500 to-blue-600 px-8 py-2.5 rounded-full font-semibold text-white text-sm shadow-lg hover:-translate-y-0.5 transition-all active:scale-95 flex items-center gap-2">
-            <BarChart2 size={18} /> Generate Report
-          </button>
-          {status && <span className="text-red-400 text-sm block mt-2">{status}</span>}
         </div>
 
-        {summary && (
-          <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-6 mb-6 shadow-xl">
-            <h2 className="text-xl font-bold mb-3 text-white">Summary</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-              <div className="p-4 bg-slate-800/60 rounded-xl border border-slate-700"><p className="text-slate-400">Employee</p><p className="text-lg font-semibold text-white">{summary.employeeId}</p></div>
-              <div className="p-4 bg-slate-800/60 rounded-xl border border-slate-700"><p className="text-slate-400">Month</p><p className="text-lg font-semibold text-white">{String(summary.month).padStart(2,'0')}/{summary.year}</p></div>
-              <div className="p-4 bg-cyan-900/20 rounded-xl border border-cyan-500/30 text-cyan-300"><p className="text-cyan-200">Total Bonus</p><p className="text-2xl font-black">{Number(summary.totalBonus).toFixed(2)}</p></div>
+        {/* Status */}
+        {status.error && (
+          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl text-sm font-semibold">
+            {status.error}
+          </div>
+        )}
+        {status.info && (
+          <div className="mb-6 p-4 bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-xl text-sm font-semibold">
+            {status.info}
+          </div>
+        )}
+
+        {/* Records table — no preview header/footer, just the data */}
+        {rows.length > 0 && (
+          <div className="bg-[#0f172a] border border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
+
+            {/* Table meta line */}
+            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+              <p className="text-sm font-bold text-white">{reportTitle()}</p>
+              <span className="text-xs text-slate-500 font-medium">
+                {rows.length} employee{rows.length !== 1 ? 's' : ''}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="bg-slate-800/40 border-b border-slate-700">
+                  <tr>
+                    {['EMPNO', 'SERVICE NO', 'AMOUNT', 'NAME'].map(h => (
+                      <th
+                        key={h}
+                        className="px-6 py-3 text-[10px] font-black uppercase tracking-widest text-cyan-400"
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {rows.map(r => (
+                    <tr key={r.empNo} className="hover:bg-white/5 transition-colors">
+                      <td className="px-6 py-3 font-mono text-white text-sm">{r.empNo}</td>
+                      <td className="px-6 py-3 text-slate-300 text-sm">{r.serviceNo || '—'}</td>
+                      <td className="px-6 py-3 text-right font-bold text-cyan-400 text-sm tabular-nums">
+                        {Number(r.amount).toFixed(2)}
+                      </td>
+                      <td className="px-6 py-3 text-slate-200 text-sm font-medium">{r.name}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-600 bg-slate-800/50">
+                    <td className="px-6 py-3 text-slate-400 text-sm font-bold" colSpan={2}>
+                      TOTAL
+                    </td>
+                    <td className="px-6 py-3 text-right font-black text-white text-sm tabular-nums">
+                      {total.toFixed(2)}
+                    </td>
+                    <td />
+                  </tr>
+                </tfoot>
+              </table>
             </div>
           </div>
         )}
 
-        <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-6 shadow-xl">
-          <div className="flex items-center gap-2 mb-4 text-cyan-400 text-sm"><CalendarRange size={16} /> Monthly Entries</div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead className="text-slate-400 border-b border-slate-800">
-                <tr>{['Date', 'Target 8H', 'Actual', 'Excess Mins', 'Bonus'].map((h) => <th key={h} className="py-2 text-left">{h}</th>)}</tr>
-              </thead>
-              <tbody>
-                {records.map((rec) => (
-                  <tr key={rec.id} className="border-b border-slate-800 text-slate-300 hover:bg-white/5 transition-colors">
-                    <td className="py-2">{rec.workDate}</td><td className="py-2">{rec.target8Hrs}</td>
-                    <td className="py-2">{rec.actualTonnage}</td><td className="py-2">{rec.excessMins}</td>
-                    <td className="py-2 text-cyan-400 font-semibold">{rec.calculatedBonus?.toFixed(2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {/* Non-Labour note — shown only when data is loaded */}
+        {rows.length > 0 && (
+          <div className="mt-4 p-4 bg-slate-800/40 border border-slate-700 rounded-xl text-xs text-slate-500 text-center">
+            Non-Labour bonus payment data will appear here once the Non-Labour
+            module is implemented.
           </div>
-        </div>
+        )}
+
       </div>
     </div>
   );

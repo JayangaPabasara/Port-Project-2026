@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Clock, LogOut, ChevronDown, Home, Database,
-  DollarSign, FileText, Users, Package, Ship,
-  Users2, UserCheck, HandCoins, FileChartLine
+  DollarSign, Users, HandCoins,
+  Tag, UserCircle, FileSpreadsheet, ClipboardList, Ship, Users2,
+  MessageSquare, LayoutDashboard, BarChart3, FileBarChart
 } from 'lucide-react';
 
 const Navbar = ({ user, onLogout }) => {
@@ -12,6 +13,8 @@ const Navbar = ({ user, onLogout }) => {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [openDropdown, setOpenDropdown] = useState(null);
   const [scrolled, setScrolled] = useState(false);
+  const [isVisible, setIsVisible] = useState(true);
+  const lastScrollYRef = useRef(0);
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -24,11 +27,35 @@ const Navbar = ({ user, onLogout }) => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  useEffect(() => {
+    const handleScrollDirection = () => {
+      const currentY = window.scrollY;
+      const lastY    = lastScrollYRef.current;
+
+      if (currentY <= 10) {
+        // At the very top — always show
+        setIsVisible(true);
+      } else if (currentY < lastY - 4) {
+        // Scrolling UP by more than 4px — reveal
+        setIsVisible(true);
+      } else if (currentY > lastY + 4 && currentY > 80) {
+        // Scrolling DOWN by more than 4px past 80px threshold — hide
+        setIsVisible(false);
+      }
+
+      lastScrollYRef.current = currentY;
+    };
+
+    window.addEventListener('scroll', handleScrollDirection, { passive: true });
+    return () => window.removeEventListener('scroll', handleScrollDirection);
+  }, []);   // empty dep array — the ref keeps lastY without needing re-registering
+
   const getUserDisplayName = () => {
     if (!user) return 'User';
     const roles = user.roles || [];
-    if (roles.some(r => r.includes('SUPER_ADMIN'))) return 'Super Admin';
-    if (roles.some(r => r.includes('CLERK'))) return 'Clerk';
+    if (roles.some(r => r.includes('ADMIN') && !r.includes('PAYMENT_OFFICER'))) return 'Admin';
+    if (roles.some(r => r.includes('PAYMENT_OFFICER'))) return 'Payment Officer';
+    if (roles.some(r => r.includes('DATA_ENTRY'))) return 'Data Entry';
     return user.username || 'User';
   };
 
@@ -37,42 +64,56 @@ const Navbar = ({ user, onLogout }) => {
       label: 'Home',
       path: '/home',
       iconComponent: Home,
-      roles: ['SUPER_ADMIN', 'CLERK', 'ADMIN'],
+      roles: ['ADMIN', 'PAYMENT_OFFICER', 'DATA_ENTRY'],
     },
     {
-      label: 'Master Data',
+      label: 'Master Files',
       iconComponent: Database,
-      roles: ['SUPER_ADMIN'],
+      roles: ['ADMIN'],
       submenu: [
-        { label: 'Cargo Information', path: '/cargo-information', iconComponent: Package, roles: ['SUPER_ADMIN'] },
-        { label: 'Vessel Information', path: '/vessel-information', iconComponent: Ship, roles: ['SUPER_ADMIN'] },
-        { label: 'Labour Information', path: '/labour-information', iconComponent: Users2, roles: ['SUPER_ADMIN'] },
-        { label: 'Non-Labour Information', path: '/nonlabour-info', iconComponent: UserCheck, roles: ['SUPER_ADMIN', 'ADMIN'] },
+        { label: 'Employee Category', path: '/master-files/employee-category', iconComponent: Tag, roles: ['ADMIN'] },
+        { label: 'Employee', path: '/master-files/employee', iconComponent: UserCircle, roles: ['ADMIN'] },
+        { label: 'Rate File', path: '/master-files/rate-file', iconComponent: FileSpreadsheet, roles: ['ADMIN'] },
+      ],
+    },
+    {
+      label: 'Data Entry',
+      iconComponent: ClipboardList,
+      roles: ['ADMIN', 'PAYMENT_OFFICER', 'DATA_ENTRY'],
+      submenu: [
+        { label: 'Vessel Information', path: '/data-entry/vessel', iconComponent: Ship, roles: ['ADMIN', 'PAYMENT_OFFICER', 'DATA_ENTRY'] },
+        { label: 'Manpower', path: '/data-entry/manpower', iconComponent: Users2, roles: ['ADMIN', 'PAYMENT_OFFICER', 'DATA_ENTRY'] },
       ],
     },
     {
       label: 'Bonus Payment',
       iconComponent: DollarSign,
-      roles: ['SUPER_ADMIN', 'ADMIN', 'CLERK'],
+      roles: ['ADMIN', 'PAYMENT_OFFICER'],
       submenu: [
-        { label: 'Non-Labour Bonus', path: '/non-labour-information', iconComponent: HandCoins, roles: ['SUPER_ADMIN', 'CLERK'] },
-        { label: 'Labour Bonus', path: '/bonus/daily', iconComponent: HandCoins, roles: ['SUPER_ADMIN', 'ADMIN', 'CLERK'] },
+        { label: 'Labour Payment', path: '/bonus/labour', iconComponent: HandCoins, roles: ['ADMIN', 'PAYMENT_OFFICER'] },
+        { label: 'Non-Labour Payment', path: '/bonus/non-labour', iconComponent: HandCoins, roles: ['ADMIN', 'PAYMENT_OFFICER'] },
       ],
     },
     {
       label: 'Monthly Reports',
-      iconComponent: FileText,
-      roles: ['SUPER_ADMIN', 'ADMIN', 'CLERK'],
-      submenu: [
-        { label: 'Non-Labour Report', path: '/bonus/report', iconComponent: FileChartLine, roles: ['SUPER_ADMIN', 'ADMIN', 'CLERK'] },
-        { label: 'Labour Report', path: '/bonus/final-report', iconComponent: FileChartLine, roles: ['SUPER_ADMIN', 'ADMIN'] },
-      ],
+      path: '/reports/monthly',
+      iconComponent: FileBarChart,
+      roles: ['ADMIN', 'PAYMENT_OFFICER'],
     },
     {
-      label: 'User Management',
-      iconComponent: Users,
-      path: '/super-admin-dashboard',
-      roles: ['SUPER_ADMIN'],
+      label: 'Inquiry',
+      path: '/inquiry',
+      iconComponent: MessageSquare,
+      roles: ['DATA_ENTRY'],
+    },
+    {
+      label: 'Admin Dashboard',
+      iconComponent: LayoutDashboard,
+      roles: ['ADMIN', 'PAYMENT_OFFICER'],
+      submenu: [
+        { label: 'Dashboard', path: '/admin/dashboard', iconComponent: BarChart3, roles: ['ADMIN', 'PAYMENT_OFFICER'] },
+        { label: 'User Management', path: '/admin/users', iconComponent: Users, roles: ['ADMIN'] },
+      ],
     },
   ];
 
@@ -93,9 +134,13 @@ const Navbar = ({ user, onLogout }) => {
 
   return (
     <>
-      <nav className={`fixed top-0 left-0 right-0 z-[100] transition-all duration-300 ${
-        scrolled ? 'bg-[#030712]/90 backdrop-blur-xl border-b border-white/10' : 'bg-[#030712] border-b border-white/10'
-      }`}>
+      <nav className={`fixed top-0 left-0 right-0 z-[100]
+        transition-all duration-300
+        ${scrolled
+          ? 'bg-[#030712]/90 backdrop-blur-xl border-b border-white/10'
+          : 'bg-[#030712] border-b border-white/10'}
+        ${isVisible ? 'translate-y-0' : '-translate-y-full'}
+      `}>
         <div className="max-w-[1920px] mx-auto px-6 py-3">
           <div className="flex items-center justify-between gap-8">
 

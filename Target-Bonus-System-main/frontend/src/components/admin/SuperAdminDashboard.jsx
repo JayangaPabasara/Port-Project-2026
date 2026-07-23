@@ -1,22 +1,52 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/axiosConfig';
-import { Users, UserPlus, UserCog, Trash2, Edit3, X } from 'lucide-react';
+import { UserPlus, UserCog, Trash2, Edit3, X, Eye, EyeOff, Copy, Check, ShieldCheck } from 'lucide-react';
+import ConfirmModal from '../layout/ConfirmModal';
+import Pagination from '../layout/Pagination';
+
+const PAGE_SIZE = 10;
 
 const SuperAdminDashboard = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [openDialog, setOpenDialog] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
-  const [formData, setFormData] = useState({ username: '', password: '', role: 'CLERK' });
+  const [formData, setFormData] = useState({ username: '', password: '', role: 'DATA_ENTRY' });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [confirmModal, setConfirmModal] = useState({
+    open: false, title: '', message: '', onConfirm: null,
+    variant: 'danger', icon: 'delete', confirmText: 'Delete', cancelText: 'Cancel'
+  });
 
-  useEffect(() => { fetchUsers(); }, []);
+  const openConfirm = ({ title, message, variant = 'danger', icon = 'delete',
+                         confirmText = 'Delete', onConfirm }) => {
+    setConfirmModal({ open: true, title, message, variant, icon, confirmText, cancelText: 'Cancel', onConfirm });
+  };
+  const closeConfirm = () => setConfirmModal((m) => ({ ...m, open: false }));
+
+  // Data Entry user creation
+  const [payOffices, setPayOffices] = useState([]);
+  const [deForm, setDeForm] = useState({ fullName: '', payOffice: '', username: '', password: '' });
+  const [deUserIdPreview, setDeUserIdPreview] = useState('');
+  const [deShowPassword, setDeShowPassword] = useState(false);
+  const [deError, setDeError] = useState('');
+  const [deSubmitting, setDeSubmitting] = useState(false);
+  const [credentialsCard, setCredentialsCard] = useState(null);
+  const [copiedField, setCopiedField] = useState('');
+
+  useEffect(() => { fetchUsers(); fetchPayOffices(); }, []);
 
   const fetchUsers = async () => {
-    try { const res = await api.get('/api/users'); setUsers(res.data); }
+    try { const res = await api.get('/api/users'); setUsers(res.data); setCurrentPage(1); }
     catch { setError('Failed to fetch system users'); }
     finally { setLoading(false); }
+  };
+
+  const fetchPayOffices = async () => {
+    try { const res = await api.get('/api/public/pay-offices'); setPayOffices(res.data || []); }
+    catch { /* degrade gracefully — optional dropdown data */ }
   };
 
   const handleSubmit = async (e) => {
@@ -35,15 +65,71 @@ const SuperAdminDashboard = () => {
     } catch (err) { setError(err.response?.data?.message || 'Transaction failed'); }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Terminate this user?')) return;
-    try { await api.delete(`/api/users/${id}`); setSuccess('Deleted'); fetchUsers(); }
-    catch { setError('Deletion failed'); }
+  const handleDelete = (id) => {
+    openConfirm({
+      title: 'Terminate User',
+      message: 'This user account will be permanently removed and lose all system access. This action cannot be undone.',
+      icon: 'delete',
+      variant: 'danger',
+      confirmText: 'Terminate',
+      onConfirm: async () => {
+        closeConfirm();
+        try { await api.delete(`/api/users/${id}`); setSuccess('Deleted'); fetchUsers(); }
+        catch { setError('Deletion failed'); }
+      },
+    });
   };
 
+  const pagedUsers = users.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
   const roleBadge = (role) => {
-    const map = { SUPER_ADMIN: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20', ADMIN: 'text-purple-400 bg-purple-500/10 border-purple-500/20', CLERK: 'text-blue-400 bg-blue-500/10 border-blue-500/20' };
+    const map = {
+      ADMIN: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
+      PAYMENT_OFFICER: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
+      DATA_ENTRY: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
+    };
     return map[role] || 'text-slate-500 bg-slate-500/10 border-slate-500/20';
+  };
+
+  // ── Data Entry user creation ─────────────────────────────────────────
+  const handleDePayOfficeChange = async (value) => {
+    setDeForm((prev) => ({ ...prev, payOffice: value }));
+    setDeUserIdPreview('');
+    if (!value) return;
+    try {
+      const res = await api.get('/api/users/next-user-id', { params: { payOffice: value } });
+      setDeUserIdPreview(res.data?.userId || '');
+    } catch {
+      setDeUserIdPreview('');
+    }
+  };
+
+  const handleDeSubmit = async (e) => {
+    e.preventDefault();
+    setDeError('');
+    if (!deForm.fullName.trim() || !deForm.payOffice || !deForm.username.trim() || !deForm.password) {
+      setDeError('All fields are required.');
+      return;
+    }
+    setDeSubmitting(true);
+    try {
+      const res = await api.post('/api/users/create-data-entry', deForm);
+      setCredentialsCard(res.data);
+      setDeForm({ fullName: '', payOffice: '', username: '', password: '' });
+      setDeUserIdPreview('');
+      setDeShowPassword(false);
+      fetchUsers();
+    } catch (err) {
+      setDeError(err.response?.data?.message || err.response?.data || 'Failed to create data entry user.');
+    } finally {
+      setDeSubmitting(false);
+    }
+  };
+
+  const copyToClipboard = (field, value) => {
+    navigator.clipboard?.writeText(String(value));
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(''), 1500);
   };
 
   if (loading) return <div className="min-h-screen bg-[#020617] flex items-center justify-center text-cyan-500 font-black tracking-widest uppercase">Loading...</div>;
@@ -58,7 +144,7 @@ const SuperAdminDashboard = () => {
             </h1>
             <p className="text-slate-500 font-medium">Control system access and manage administrative credentials.</p>
           </div>
-          <button onClick={() => { setEditingUser(null); setFormData({ username: '', password: '', role: 'CLERK' }); setOpenDialog(true); }}
+          <button onClick={() => { setEditingUser(null); setFormData({ username: '', password: '', role: 'DATA_ENTRY' }); setOpenDialog(true); }}
             className="w-fit bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-2.5 rounded-full font-semibold text-white text-xs tracking-wide shadow-lg hover:-translate-y-0.5 transition-all active:scale-95 flex items-center gap-2">
             <UserPlus size={18} /> Register New User
           </button>
@@ -66,6 +152,121 @@ const SuperAdminDashboard = () => {
 
         {success && <div className="mb-6 p-4 bg-green-500/10 border border-green-500/50 text-green-400 rounded-xl text-xs font-bold tracking-widest uppercase">✅ {success}</div>}
         {error && <div className="mb-6 p-4 bg-red-500/10 border border-red-500/50 text-red-400 rounded-xl text-xs font-bold">⚠️ {error}</div>}
+
+        {/* Data Entry user creation form */}
+        <div className="bg-[#0f172a] rounded-[2.5rem] border border-slate-800 overflow-hidden shadow-2xl mb-10">
+          <div className="p-8 border-b border-slate-800 bg-slate-800/30 flex items-center gap-3">
+            <UserPlus className="text-cyan-500" />
+            <h2 className="text-xl font-bold text-white uppercase italic tracking-tighter">Create Data Entry User</h2>
+          </div>
+          <form onSubmit={handleDeSubmit} className="p-8 space-y-6">
+            {deError && <div className="p-4 bg-red-500/10 border border-red-500/50 text-red-400 rounded-xl text-xs font-bold">⚠️ {deError}</div>}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest ml-1">Full Name</label>
+                <input
+                  value={deForm.fullName}
+                  onChange={(e) => setDeForm((p) => ({ ...p, fullName: e.target.value }))}
+                  placeholder="e.g. K.M. Nimal"
+                  className="w-full bg-[#020617] border border-slate-700 rounded-2xl px-5 py-4 focus:border-cyan-500 outline-none text-white font-bold"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest ml-1">Pay Office</label>
+                <select
+                  value={deForm.payOffice}
+                  onChange={(e) => handleDePayOfficeChange(e.target.value)}
+                  className="w-full bg-[#020617] border border-slate-700 rounded-2xl px-5 py-4 focus:border-cyan-500 outline-none text-slate-300 font-bold"
+                >
+                  <option value="">Select pay office</option>
+                  {payOffices.map((o) => <option key={o.id} value={o.name}>{o.name}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest ml-1">User ID (auto-generated)</label>
+                <input
+                  readOnly value={deUserIdPreview} placeholder="Select pay office"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-2xl px-5 py-4 text-cyan-400 font-black cursor-not-allowed"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest ml-1">Username</label>
+                <input
+                  value={deForm.username}
+                  onChange={(e) => setDeForm((p) => ({ ...p, username: e.target.value }))}
+                  placeholder="e.g. bq_nimal"
+                  className="w-full bg-[#020617] border border-slate-700 rounded-2xl px-5 py-4 focus:border-cyan-500 outline-none text-white font-bold"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest ml-1">Password</label>
+                <div className="relative">
+                  <input
+                    type={deShowPassword ? 'text' : 'password'}
+                    value={deForm.password}
+                    onChange={(e) => setDeForm((p) => ({ ...p, password: e.target.value }))}
+                    className="w-full bg-[#020617] border border-slate-700 rounded-2xl px-5 py-4 pr-12 focus:border-cyan-500 outline-none text-white font-bold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDeShowPassword((s) => !s)}
+                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white transition-colors"
+                  >
+                    {deShowPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={deSubmitting}
+              className="bg-gradient-to-r from-cyan-500 to-blue-600 px-8 py-2.5 rounded-full font-semibold text-white text-sm tracking-wide shadow-lg hover:-translate-y-0.5 transition-all active:scale-95 disabled:opacity-50"
+            >
+              {deSubmitting ? 'Creating...' : 'Create Data Entry User'}
+            </button>
+          </form>
+        </div>
+
+        {/* Credentials card */}
+        {credentialsCard && (
+          <div className="bg-gradient-to-br from-green-500/10 to-cyan-500/10 border border-green-500/40 rounded-[2.5rem] p-8 mb-10 shadow-2xl">
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <ShieldCheck className="text-green-400" size={24} />
+                <h3 className="text-xl font-black text-white uppercase italic tracking-tighter">Data Entry User Created</h3>
+              </div>
+              <button onClick={() => setCredentialsCard(null)} className="text-slate-400 hover:text-white transition-colors text-xs font-bold uppercase tracking-widest border border-slate-700 rounded-full px-4 py-1.5 hover:border-slate-500">
+                Dismiss
+              </button>
+            </div>
+            <p className="text-amber-400 text-xs font-semibold mb-6">⚠️ This password is shown only once. Note it down and communicate it to the user securely.</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[
+                ['Full Name', credentialsCard.fullName],
+                ['User ID', credentialsCard.userId],
+                ['Username', credentialsCard.username],
+                ['Password', credentialsCard.plainPassword],
+                ['Pay Office', credentialsCard.payOffice],
+              ].map(([label, value]) => (
+                <div key={label} className="bg-[#020617]/60 border border-slate-800 rounded-2xl px-5 py-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] font-black uppercase text-slate-500 tracking-widest">{label}</p>
+                    <p className="text-white font-bold">{value}</p>
+                  </div>
+                  <button
+                    onClick={() => copyToClipboard(label, value)}
+                    className="p-2 text-slate-400 hover:text-cyan-400 transition-colors"
+                    title={`Copy ${label}`}
+                  >
+                    {copiedField === label ? <Check size={16} className="text-green-400" /> : <Copy size={16} />}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="bg-[#0f172a] rounded-[2.5rem] border border-slate-800 overflow-hidden shadow-2xl">
           <div className="p-8 border-b border-slate-800 bg-slate-800/30 flex items-center gap-3">
@@ -75,29 +276,46 @@ const SuperAdminDashboard = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-left">
               <thead className="bg-slate-800/50 text-cyan-400 text-[10px] font-black uppercase tracking-widest">
-                <tr><th className="px-8 py-4">ID</th><th className="px-8 py-4">Username</th><th className="px-8 py-4">Role</th><th className="px-8 py-4 text-right">Actions</th></tr>
+                <tr>
+                  <th className="px-8 py-4">ID</th>
+                  <th className="px-8 py-4">Full Name</th>
+                  <th className="px-8 py-4">Username</th>
+                  <th className="px-8 py-4">User ID</th>
+                  <th className="px-8 py-4">Role</th>
+                  <th className="px-8 py-4">Pay Office</th>
+                  <th className="px-8 py-4 text-right">Actions</th>
+                </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/50">
-                {users.map((u) => (
+                {pagedUsers.map((u) => (
                   <tr key={u.id} className="hover:bg-white/5 transition-colors group">
                     <td className="px-8 py-5 font-mono text-xs text-slate-500">#{u.id}</td>
+                    <td className="px-8 py-5 text-sm text-slate-300">{u.fullName || '—'}</td>
                     <td className="px-8 py-5">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-xs font-black text-cyan-500 border border-slate-700">{u.username.charAt(0).toUpperCase()}</div>
                         <span className="text-white font-bold uppercase text-sm tracking-tight">{u.username}</span>
                       </div>
                     </td>
+                    <td className="px-8 py-5 text-sm text-slate-400 font-mono">{u.userId || '—'}</td>
                     <td className="px-8 py-5"><span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${roleBadge(u.role)}`}>{u.role}</span></td>
+                    <td className="px-8 py-5 text-sm text-slate-400">{u.payOffice || '—'}</td>
                     <td className="px-8 py-5 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button onClick={() => { setEditingUser(u); setFormData({ username: u.username, password: '', role: u.role }); setOpenDialog(true); }} className="p-2 text-cyan-400 hover:bg-cyan-500/10 rounded-lg transition-all active:scale-90" title="Edit"><Edit3 size={16} /></button>
-                        {u.role !== 'SUPER_ADMIN' && <button onClick={() => handleDelete(u.id)} className="p-2 text-red-500 hover:bg-red-500/10 rounded-lg transition-all active:scale-90" title="Delete"><Trash2 size={16} /></button>}
+                        {u.role !== 'ADMIN' && <button onClick={() => handleDelete(u.id)} className="p-2 text-red-500 hover:bg-red-500/10 rounded-lg transition-all active:scale-90" title="Delete"><Trash2 size={16} /></button>}
                       </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <Pagination
+              currentPage={currentPage}
+              totalItems={users.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setCurrentPage}
+            />
           </div>
         </div>
       </div>
@@ -124,7 +342,8 @@ const SuperAdminDashboard = () => {
               <div className="space-y-2">
                 <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest ml-1">Role</label>
                 <select value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value })} className="w-full bg-[#020617] border border-slate-700 rounded-2xl px-5 py-4 focus:border-cyan-500 outline-none text-slate-400 font-black">
-                  <option value="CLERK">CLERK</option>
+                  <option value="DATA_ENTRY">DATA_ENTRY</option>
+                  <option value="PAYMENT_OFFICER">PAYMENT_OFFICER</option>
                   <option value="ADMIN">ADMIN</option>
                 </select>
               </div>
@@ -135,6 +354,8 @@ const SuperAdminDashboard = () => {
           </div>
         </div>
       )}
+
+      <ConfirmModal {...confirmModal} onCancel={closeConfirm} />
     </div>
   );
 };

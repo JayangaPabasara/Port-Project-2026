@@ -24,8 +24,22 @@ public class User {
     @Enumerated(EnumType.STRING)
     private Role role;
 
+    @Column(name = "full_name", length = 100)
+    private String fullName;
+
+    @Column(name = "pay_office", length = 5)
+    private String payOffice;
+
+    @Column(name = "user_id", length = 20, unique = true)
+    private String userId;
+
+    @Column(name = "created_at")
+    private java.time.LocalDateTime createdAt;
+
     public enum Role {
-        SUPER_ADMIN, ADMIN, CLERK
+        ADMIN,            // was SUPER_ADMIN — full system access
+        PAYMENT_OFFICER,  // was ADMIN — no user management
+        DATA_ENTRY        // was CLERK — data entry forms + inquiries only
     }
 
     // Constructors
@@ -49,4 +63,16 @@ public class User {
 
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
+
+    public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+
+    public String getPayOffice() { return payOffice; }
+    public void setPayOffice(String payOffice) { this.payOffice = payOffice; }
+
+    public String getUserId() { return userId; }
+    public void setUserId(String userId) { this.userId = userId; }
+
+    public java.time.LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(java.time.LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

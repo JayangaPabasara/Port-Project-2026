@@ -1,0 +1,59 @@
+package com.targetbonus.repository;
+
+import com.targetbonus.model.ManpowerEntry;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDate;
+import java.util.List;
+
+@Repository
+public interface ManpowerEntryRepository extends JpaRepository<ManpowerEntry, Long> {
+
+    List<ManpowerEntry> findByVesselNoAndGangHatchNoAndDateWorkedAndShift(
+        String vesselNo, String gangHatchNo, LocalDate dateWorked, String shift);
+
+    List<ManpowerEntry> findByDateWorked(LocalDate dateWorked);
+
+    boolean existsByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndEmpNo(
+        String vesselNo, String gangHatchNo, LocalDate dateWorked, String shift, Integer empNo);
+
+    @Query("SELECT m FROM ManpowerEntry m WHERE MONTH(m.dateWorked) = :month " +
+           "AND YEAR(m.dateWorked) = :year ORDER BY m.dateWorked ASC, m.empNo ASC")
+    List<ManpowerEntry> findByMonthAndYear(@Param("month") int month, @Param("year") int year);
+
+    @Query("SELECT m FROM ManpowerEntry m WHERE m.empNo = :empNo " +
+           "AND MONTH(m.dateWorked) = :month AND YEAR(m.dateWorked) = :year " +
+           "ORDER BY m.dateWorked ASC")
+    List<ManpowerEntry> findByEmpNoAndMonthAndYear(
+        @Param("empNo") Integer empNo,
+        @Param("month") int month,
+        @Param("year") int year);
+
+    @Query("SELECT DISTINCT m.empNo FROM ManpowerEntry m WHERE " +
+           "MONTH(m.dateWorked) = :month AND YEAR(m.dateWorked) = :year")
+    List<Integer> findDistinctEmpNosByMonthAndYear(
+        @Param("month") int month, @Param("year") int year);
+
+    // Find entries where processed_flag is null (not yet processed)
+    @Query("SELECT m FROM ManpowerEntry m WHERE m.empNo = :empNo " +
+           "AND MONTH(m.dateWorked) = :month AND YEAR(m.dateWorked) = :year " +
+           "AND m.processedFlag IS NULL ORDER BY m.dateWorked ASC")
+    List<ManpowerEntry> findByEmpNoAndProcessedFlagIsNullAndMonthAndYear(
+        @Param("empNo") Integer empNo,
+        @Param("month") int month,
+        @Param("year") int year);
+
+    // Find distinct empNos for a month that have at least one UNPROCESSED entry
+    @Query("SELECT DISTINCT m.empNo FROM ManpowerEntry m " +
+           "WHERE MONTH(m.dateWorked) = :month AND YEAR(m.dateWorked) = :year " +
+           "AND m.processedFlag IS NULL")
+    List<Integer> findDistinctUnprocessedEmpNosByMonthAndYear(
+        @Param("month") int month, @Param("year") int year);
+
+    // Used to un-mark entries when resetting a month's calculation
+    List<ManpowerEntry> findByEmpNoAndProcessedMonthAndProcessedYear(
+        Integer empNo, Integer processedMonth, Integer processedYear);
+}

@@ -63,4 +63,32 @@ public class UserService {
         user.setRole(role);
         return userRepository.save(user);
     }
+
+    public String generateNextUserId(String payOffice) {
+        String prefix = payOffice.toUpperCase();
+        long count = userRepository.countByUserIdStartingWith(prefix);
+        int next = (int) (count + 1);
+        String candidate = prefix + String.format("%03d", next);
+        while (userRepository.existsByUserId(candidate)) {
+            next++;
+            candidate = prefix + String.format("%03d", next);
+        }
+        return candidate;
+    }
+
+    public User createDataEntryUser(String fullName, String payOffice, String username, String password) {
+        if (userRepository.findByUsername(username).isPresent()) {
+            throw new IllegalArgumentException("Username already exists: " + username);
+        }
+        String userId = generateNextUserId(payOffice);
+        User user = new User();
+        user.setUsername(username);
+        user.setPassword(passwordEncoder.encode(password));
+        user.setRole(User.Role.DATA_ENTRY);
+        user.setFullName(fullName);
+        user.setPayOffice(payOffice.toUpperCase());
+        user.setUserId(userId);
+        user.setCreatedAt(java.time.LocalDateTime.now());
+        return userRepository.save(user);
+    }
 }
