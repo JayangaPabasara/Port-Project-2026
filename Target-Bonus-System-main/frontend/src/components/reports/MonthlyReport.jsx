@@ -418,14 +418,6 @@ const MonthlyReport = () => {
           </div>
         )}
 
-        {/* Non-Labour note — shown only when data is loaded */}
-        {rows.length > 0 && (
-          <div className="mt-4 p-4 bg-slate-800/40 border border-slate-700 rounded-xl text-xs text-slate-500 text-center">
-            Non-Labour bonus payment data will appear here once the Non-Labour
-            module is implemented.
-          </div>
-        )}
-
       </div>
     </div>
   );

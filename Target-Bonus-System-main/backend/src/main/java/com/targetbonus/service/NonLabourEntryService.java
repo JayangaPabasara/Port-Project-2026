@@ -1,15 +1,25 @@
 package com.targetbonus.service;
 
+import com.targetbonus.model.Employee;
+import com.targetbonus.model.NonLabourBonusPayment;
 import com.targetbonus.model.NonLabourEntry;
 import com.targetbonus.repository.EmployeeRepository;
+import com.targetbonus.repository.NonLabourBonusPaymentRepository;
 import com.targetbonus.repository.NonLabourEntryRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.format.TextStyle;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Service
 public class NonLabourEntryService {
@@ -19,6 +29,9 @@ public class NonLabourEntryService {
 
     @Autowired
     private EmployeeRepository employeeRepository;
+
+    @Autowired
+    private NonLabourBonusPaymentRepository bonusPaymentRepository;
 
     public NonLabourEntry create(Integer empNo, LocalDate workDate,
                                   BigDecimal firstSlab, BigDecimal secondSlab,
@@ -70,5 +83,134 @@ public class NonLabourEntryService {
 
     public List<NonLabourEntry> getByEmployee(Integer empNo) {
         return nonLabourEntryRepository.findByEmpNoOrderByWorkDateDesc(empNo);
+    }
+
+    /**
+     * Calculates bonus for ALL employees with unprocessed non-labour entries in
+     * the given month/year, saves one summary row per employee, and marks each
+     * processed non_labour_entry with processedFlag = "P".
+     *
+     * DUPLICATE PREVENTION:
+     *   - If non_labour_bonus_payments already has records for this month+year,
+     *     throws IllegalStateException with the original calculation date.
+     *   - Individual entries already marked 'P' are automatically skipped.
+     */
+    @Transactional
+    public List<NonLabourBonusPayment> calculateAndSaveForMonth(
+            int month, int year, String calculatedBy) {
+
+        if (bonusPaymentRepository.existsByPaymentMonthAndPaymentYear(month, year)) {
+            NonLabourBonusPayment existing =
+                bonusPaymentRepository.findByPaymentMonthAndPaymentYear(month, year)
+                    .stream().findFirst().orElse(null);
+            String when = existing != null && existing.getCalculatedAt() != null
+                ? existing.getCalculatedAt().toString() : "unknown time";
+            throw new IllegalStateException(
+                "Bonus for " + getMonthName(month) + " " + year +
+                " was already calculated on " + when +
+                " by " + (existing != null ? existing.getCalculatedBy() : "unknown") +
+                ". Use Reset to recalculate.");
+        }
+
+        List<NonLabourEntry> unprocessed =
+            nonLabourEntryRepository.findUnprocessedByMonthAndYear(month, year);
+
+        if (unprocessed.isEmpty()) {
+            throw new IllegalStateException(
+                "No unprocessed non-labour entries found for " + getMonthName(month) + " " + year +
+                ". Either no data was entered or all entries are already processed.");
+        }
+
+        Map<Integer, List<NonLabourEntry>> byEmp = unprocessed.stream()
+            .collect(Collectors.groupingBy(NonLabourEntry::getEmpNo));
+
+        List<NonLabourBonusPayment> savedPayments = new ArrayList<>();
+
+        for (Map.Entry<Integer, List<NonLabourEntry>> group : byEmp.entrySet()) {
+            Integer empNo = group.getKey();
+            List<NonLabourEntry> entries = group.getValue();
+
+            Optional<Employee> empOpt = employeeRepository.findById(empNo);
+            String empName = empOpt.map(Employee::getName).orElse("Unknown");
+            String empPayOffice = empOpt.map(Employee::getPayOffice).orElse("");
+            String serviceToken = empOpt.map(Employee::getServiceToken).orElse("");
+
+            BigDecimal sumFirst = entries.stream()
+                .map(NonLabourEntry::getFirstSlab)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal sumSecond = entries.stream()
+                .map(NonLabourEntry::getSecondSlab)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal slab1 = sumFirst.multiply(new BigDecimal("0.50"))
+                .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal slab2 = sumSecond.multiply(new BigDecimal("0.75"))
+                .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal grandTotal = slab1.add(slab2).setScale(2, RoundingMode.HALF_UP);
+
+            NonLabourBonusPayment payment = new NonLabourBonusPayment();
+            payment.setEmpNo(empNo);
+            payment.setEmpName(empName);
+            payment.setPayOffice(empPayOffice);
+            payment.setServiceToken(serviceToken);
+            payment.setPaymentMonth(month);
+            payment.setPaymentYear(year);
+            payment.setSumFirstSlab(sumFirst.setScale(2, RoundingMode.HALF_UP));
+            payment.setSumSecondSlab(sumSecond.setScale(2, RoundingMode.HALF_UP));
+            payment.setSlab1Bonus(slab1);
+            payment.setSlab2Bonus(slab2);
+            payment.setGrandTotal(grandTotal);
+            payment.setEntryCount(entries.size());
+            payment.setCalculatedBy(calculatedBy);
+            payment.setStatus("CALCULATED");
+            savedPayments.add(bonusPaymentRepository.save(payment));
+
+            for (NonLabourEntry e : entries) {
+                e.setProcessedFlag("P");
+                e.setProcessedMonth(month);
+                e.setProcessedYear(year);
+                nonLabourEntryRepository.save(e);
+            }
+        }
+
+        return savedPayments;
+    }
+
+    /**
+     * Resets a month's calculation: deletes saved payment records and
+     * un-marks the processed non_labour_entries so they can be recalculated.
+     * Only callable by ADMIN role (enforced at the controller layer).
+     */
+    @Transactional
+    public void resetMonthlyCalculation(int month, int year) {
+        List<NonLabourBonusPayment> payments =
+            bonusPaymentRepository.findByPaymentMonthAndPaymentYear(month, year);
+
+        for (NonLabourBonusPayment payment : payments) {
+            if (payment.getEmpNo() != null) {
+                List<NonLabourEntry> entries = nonLabourEntryRepository
+                    .findByEmpNoAndProcessedMonthAndProcessedYear(
+                        payment.getEmpNo(), month, year);
+                for (NonLabourEntry e : entries) {
+                    e.setProcessedFlag(null);
+                    e.setProcessedMonth(null);
+                    e.setProcessedYear(null);
+                    nonLabourEntryRepository.save(e);
+                }
+            }
+            bonusPaymentRepository.delete(payment);
+        }
+    }
+
+    /**
+     * Returns saved (already calculated) bonus results for a month.
+     * Used by the frontend to display stored results instead of recalculating.
+     */
+    public List<NonLabourBonusPayment> getSavedBonusResults(int month, int year) {
+        return bonusPaymentRepository.findByPaymentMonthAndPaymentYear(month, year);
+    }
+
+    private String getMonthName(int month) {
+        return java.time.Month.of(month)
+            .getDisplayName(TextStyle.FULL, Locale.ENGLISH);
     }
 }

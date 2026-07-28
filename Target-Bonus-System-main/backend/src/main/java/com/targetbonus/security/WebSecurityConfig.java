@@ -113,6 +113,7 @@ public class WebSecurityConfig {
             .requestMatchers("/api/system-settings/**").hasAnyRole("ADMIN", "PAYMENT_OFFICER")
             .requestMatchers("/api/users/**").hasRole("ADMIN")
             .requestMatchers("/api/labour-bonus/**").hasAnyRole("ADMIN", "PAYMENT_OFFICER")
+            .requestMatchers("/api/non-labour-bonus/**").hasAnyRole("ADMIN", "PAYMENT_OFFICER")
 
             .anyRequest().authenticated());
 

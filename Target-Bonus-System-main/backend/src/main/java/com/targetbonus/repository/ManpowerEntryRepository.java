@@ -20,27 +20,29 @@ public interface ManpowerEntryRepository extends JpaRepository<ManpowerEntry, Lo
     boolean existsByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndEmpNo(
         String vesselNo, String gangHatchNo, LocalDate dateWorked, String shift, Integer empNo);
 
-    @Query("SELECT m FROM ManpowerEntry m WHERE MONTH(m.dateWorked) = :month " +
-           "AND YEAR(m.dateWorked) = :year ORDER BY m.dateWorked ASC, m.empNo ASC")
-    List<ManpowerEntry> findByMonthAndYear(@Param("month") int month, @Param("year") int year);
+    // ── Filter by CREATED_AT (entry date) instead of dateWorked ────────────
+    @Query("SELECT m FROM ManpowerEntry m WHERE MONTH(m.createdAt) = :month " +
+           "AND YEAR(m.createdAt) = :year ORDER BY m.createdAt ASC, m.empNo ASC")
+    List<ManpowerEntry> findByMonthAndYear(
+        @Param("month") int month, @Param("year") int year);
 
     @Query("SELECT m FROM ManpowerEntry m WHERE m.empNo = :empNo " +
-           "AND MONTH(m.dateWorked) = :month AND YEAR(m.dateWorked) = :year " +
-           "ORDER BY m.dateWorked ASC")
+           "AND MONTH(m.createdAt) = :month AND YEAR(m.createdAt) = :year " +
+           "ORDER BY m.createdAt ASC")
     List<ManpowerEntry> findByEmpNoAndMonthAndYear(
         @Param("empNo") Integer empNo,
         @Param("month") int month,
         @Param("year") int year);
 
     @Query("SELECT DISTINCT m.empNo FROM ManpowerEntry m WHERE " +
-           "MONTH(m.dateWorked) = :month AND YEAR(m.dateWorked) = :year")
+           "MONTH(m.createdAt) = :month AND YEAR(m.createdAt) = :year")
     List<Integer> findDistinctEmpNosByMonthAndYear(
         @Param("month") int month, @Param("year") int year);
 
     // Find entries where processed_flag is null (not yet processed)
     @Query("SELECT m FROM ManpowerEntry m WHERE m.empNo = :empNo " +
-           "AND MONTH(m.dateWorked) = :month AND YEAR(m.dateWorked) = :year " +
-           "AND m.processedFlag IS NULL ORDER BY m.dateWorked ASC")
+           "AND MONTH(m.createdAt) = :month AND YEAR(m.createdAt) = :year " +
+           "AND m.processedFlag IS NULL ORDER BY m.createdAt ASC")
     List<ManpowerEntry> findByEmpNoAndProcessedFlagIsNullAndMonthAndYear(
         @Param("empNo") Integer empNo,
         @Param("month") int month,
@@ -48,7 +50,7 @@ public interface ManpowerEntryRepository extends JpaRepository<ManpowerEntry, Lo
 
     // Find distinct empNos for a month that have at least one UNPROCESSED entry
     @Query("SELECT DISTINCT m.empNo FROM ManpowerEntry m " +
-           "WHERE MONTH(m.dateWorked) = :month AND YEAR(m.dateWorked) = :year " +
+           "WHERE MONTH(m.createdAt) = :month AND YEAR(m.createdAt) = :year " +
            "AND m.processedFlag IS NULL")
     List<Integer> findDistinctUnprocessedEmpNosByMonthAndYear(
         @Param("month") int month, @Param("year") int year);

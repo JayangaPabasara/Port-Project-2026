@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
-import { Edit2, Trash2, DollarSign, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
+import {
+  Edit2, Trash2, DollarSign, RefreshCw,
+  CheckCircle, AlertCircle
+} from 'lucide-react';
 import api from '../../utils/axiosConfig';
+import useCurrentUser from '../../utils/useCurrentUser';
 import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
 
@@ -11,89 +15,150 @@ const MONTHS = [
 ];
 const now = new Date();
 
-const calcBonus = (firstSlab, secondSlab) => {
-  const f = parseFloat(firstSlab) || 0;
-  const s = parseFloat(secondSlab) || 0;
-  return (f * 0.5 + s * 0.75).toFixed(2);
-};
+const calcBonus = (f, s) =>
+  ((parseFloat(f)||0)*0.5 + (parseFloat(s)||0)*0.75).toFixed(2);
 
 const NonLabourPayment = () => {
-  const [month, setMonth]         = useState(now.getMonth() + 1);
-  const [year, setYear]           = useState(now.getFullYear());
-  const [entries, setEntries]     = useState([]);
-  const [loading, setLoading]     = useState(false);
-  const [loaded, setLoaded]       = useState(false);
+  const { isAdmin } = useCurrentUser();
+  const [month, setMonth]   = useState(now.getMonth() + 1);
+  const [year, setYear]     = useState(now.getFullYear());
+  const [entries, setEntries]       = useState([]);
+  const [loading, setLoading]       = useState(false);
+  const [loaded, setLoaded]         = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [status, setStatus]       = useState({ success: '', error: '' });
+  const [status, setStatus] = useState({ success:'', error:'' });
+
+  // Calculation state (same P-flag pattern as Labour Payment)
+  const [savedResults, setSavedResults]         = useState([]);
+  const [alreadyProcessed, setAlreadyProcessed] = useState(false);
+  const [processedInfo, setProcessedInfo]       = useState('');
+  const [calculating, setCalculating]           = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   // Edit state
-  const [editingId, setEditingId]     = useState(null);
-  const [editFirst, setEditFirst]     = useState('');
-  const [editSecond, setEditSecond]   = useState('');
-  const editPreview = calcBonus(editFirst, editSecond);
+  const [editingId, setEditingId]   = useState(null);
+  const [editFirst, setEditFirst]   = useState('');
+  const [editSecond, setEditSecond] = useState('');
 
   // Confirm modal
   const [confirmModal, setConfirmModal] = useState({
-    open: false, title: '', message: '', onConfirm: null,
-    variant: 'danger', icon: 'delete', confirmText: 'Delete', cancelText: 'Cancel'
+    open:false, title:'', message:'', onConfirm:null,
+    variant:'danger', icon:'delete', confirmText:'Delete', cancelText:'Cancel'
   });
-  const openConfirm = ({ title, message, variant='danger', icon='delete',
-                         confirmText='Delete', onConfirm }) =>
-    setConfirmModal({ open:true, title, message, variant, icon, confirmText, cancelText:'Cancel', onConfirm });
-  const closeConfirm = () => setConfirmModal(m => ({ ...m, open:false }));
+  const openConfirm = (opts) =>
+    setConfirmModal({ open:true, cancelText:'Cancel', ...opts });
+  const closeConfirm = () =>
+    setConfirmModal(m => ({ ...m, open:false }));
 
-  const fetchEntries = async (m = month, y = year) => {
+  const fetchEntries = async (m=month, y=year) => {
     setLoading(true); setLoaded(true);
     try {
       const res = await api.get('/api/public/data-entry/non-labour-entries',
-        { params: { month: m, year: y } });
-      setEntries(res.data || []);
+        { params: { month:m, year:y } });
+      setEntries(res.data||[]);
       setCurrentPage(1);
     } catch {
-      setStatus({ success: '', error: 'Failed to load non-labour entries.' });
+      setStatus({ success:'', error:'Failed to load entries.' });
     } finally { setLoading(false); }
   };
 
-  const handleApply = () => fetchEntries(month, year);
-  const handleReset = () => { setMonth(now.getMonth()+1); setYear(now.getFullYear()); setEntries([]); setLoaded(false); };
-
-  const startEdit = (entry) => {
-    setEditingId(entry.id);
-    setEditFirst(String(entry.firstSlab));
-    setEditSecond(String(entry.secondSlab));
+  const checkIfProcessed = async (m=month, y=year) => {
+    try {
+      const res = await api.get('/api/non-labour-bonus/results',
+        { params: { month:m, year:y } });
+      if (res.data?.length > 0) {
+        const first = res.data[0];
+        setAlreadyProcessed(true);
+        setProcessedInfo(
+          `${MONTHS[m-1]} ${y} bonus already calculated on ` +
+          `${new Date(first.calculatedAt).toLocaleString()} by ${first.calculatedBy}`);
+        setSavedResults(res.data);
+      } else {
+        setAlreadyProcessed(false);
+        setProcessedInfo('');
+        setSavedResults([]);
+      }
+    } catch { /* user may not have access */ }
   };
-  const cancelEdit = () => { setEditingId(null); setEditFirst(''); setEditSecond(''); };
+
+  const handleApply = async () => {
+    await fetchEntries(month, year);
+    await checkIfProcessed(month, year);
+  };
+
+  const handleReset = () => {
+    setMonth(now.getMonth()+1);
+    setYear(now.getFullYear());
+    setEntries([]); setLoaded(false);
+    setAlreadyProcessed(false); setSavedResults([]);
+    setStatus({ success:'', error:'' });
+  };
+
+  const handleCalculate = async () => {
+    if (alreadyProcessed) {
+      setStatus({ error: processedInfo + ' — Use Reset to recalculate.', success:'' });
+      return;
+    }
+    setCalculating(true); setStatus({ success:'', error:'' });
+    try {
+      const res = await api.post('/api/non-labour-bonus/calculate-and-save',
+        null, { params: { month, year } });
+      setSavedResults(res.data);
+      setAlreadyProcessed(true);
+      setProcessedInfo(`Calculated on ${new Date().toLocaleString()}`);
+      fetchEntries(month, year);   // refresh so P badges appear
+    } catch (err) {
+      setStatus({ error: err.response?.data?.error || 'Calculation failed.', success:'' });
+    } finally { setCalculating(false); }
+  };
+
+  const doReset = async () => {
+    try {
+      await api.delete('/api/non-labour-bonus/reset', { params:{ month, year }});
+      setAlreadyProcessed(false); setSavedResults([]); setProcessedInfo('');
+      setShowResetConfirm(false);
+      setStatus({ success:'Reset complete. You can now recalculate.', error:'' });
+      fetchEntries(month, year);
+    } catch (err) {
+      setStatus({ error: err.response?.data?.error||'Reset failed.', success:'' });
+      setShowResetConfirm(false);
+    }
+  };
+
+  const startEdit = (e) => {
+    setEditingId(e.id);
+    setEditFirst(String(e.firstSlab));
+    setEditSecond(String(e.secondSlab));
+  };
+  const cancelEdit = () => { setEditingId(null); };
 
   const saveEdit = async (id) => {
-    setStatus({ success:'', error:'' });
     try {
       await api.put(`/api/non-labour-entries/${id}`, {
-        firstSlab: parseFloat(editFirst),
+        firstSlab:  parseFloat(editFirst),
         secondSlab: parseFloat(editSecond),
       });
-      setStatus({ success:'Entry updated successfully.', error:'' });
-      cancelEdit();
-      fetchEntries(month, year);
-      setTimeout(() => setStatus(s => ({ ...s, success:'' })), 3000);
+      setStatus({ success:'Updated.', error:'' });
+      cancelEdit(); fetchEntries(month, year);
+      setTimeout(() => setStatus(s=>({...s,success:''})), 3000);
     } catch (err) {
-      setStatus({ success:'', error: err.response?.data?.error || 'Update failed.' });
+      setStatus({ success:'', error: err.response?.data?.error||'Update failed.' });
     }
   };
 
   const handleDelete = (entry) => {
     openConfirm({
-      title: 'Delete Non-Labour Entry',
-      message: `Delete entry for ${entry.empName || 'employee '+entry.empNo} on ${entry.workDate}? This cannot be undone.`,
-      icon: 'delete', variant: 'danger', confirmText: 'Delete',
+      title:'Delete Entry',
+      message:`Delete entry for emp ${entry.empNo} on ${entry.workDate}?`,
+      icon:'delete', variant:'danger', confirmText:'Delete',
       onConfirm: async () => {
         closeConfirm();
         try {
           await api.delete(`/api/non-labour-entries/${entry.id}`);
-          setStatus({ success:'Entry deleted.', error:'' });
+          setStatus({ success:'Deleted.', error:'' });
           fetchEntries(month, year);
-          setTimeout(() => setStatus(s => ({ ...s, success:'' })), 3000);
         } catch (err) {
-          setStatus({ success:'', error: err.response?.data?.error || 'Delete failed.' });
+          setStatus({ success:'', error: err.response?.data?.error||'Delete failed.' });
         }
       }
     });
@@ -109,76 +174,120 @@ const NonLabourPayment = () => {
         <div className="mb-10">
           <h1 className="text-4xl font-black uppercase italic tracking-tighter text-white">
             Non-Labour{' '}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-500">
-              Payment
-            </span>
+            <span className="text-transparent bg-clip-text bg-gradient-to-r
+                             from-amber-400 to-orange-500">Payment</span>
           </h1>
           <p className="text-slate-500 mt-1">
-            Review and manage non-labour bonus entries.
+            Filtered by entry date (created_at) — shows all records entered in the
+            selected month regardless of work date.
           </p>
         </div>
 
-        {/* Status messages */}
+        {/* Status */}
         {status.success && (
-          <div className="mb-6 p-4 bg-green-500/10 border border-green-500/30 text-green-400 rounded-xl text-sm font-semibold flex items-center gap-3">
-            <CheckCircle size={18} /> {status.success}
+          <div className="mb-6 p-4 bg-green-500/10 border border-green-500/30
+                          text-green-400 rounded-xl text-sm font-semibold
+                          flex items-center gap-3">
+            <CheckCircle size={18}/> {status.success}
           </div>
         )}
         {status.error && (
-          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl text-sm font-semibold flex items-center gap-3">
-            <AlertCircle size={18} /> {status.error}
+          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30
+                          text-red-400 rounded-xl text-sm font-semibold
+                          flex items-center gap-3">
+            <AlertCircle size={18}/> {status.error}
           </div>
         )}
 
-        {/* Filter card */}
+        {/* Filter */}
         <div className="bg-[#0f172a] border border-slate-800 rounded-3xl p-8 mb-8 shadow-2xl">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-5">
-            Filter Records
+            Filter by Entry Month (created_at)
           </p>
           <div className="flex flex-wrap items-end gap-4">
             <div>
-              <label className="text-[10px] uppercase font-black tracking-widest text-slate-500 block mb-2">Month</label>
-              <select value={month} onChange={e => setMonth(Number(e.target.value))}
-                className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:border-cyan-500">
-                {MONTHS.map((m,i) => <option key={m} value={i+1}>{m}</option>)}
+              <label className="text-[10px] uppercase font-black tracking-widest
+                                text-slate-500 block mb-2">Month</label>
+              <select value={month} onChange={e=>{setMonth(Number(e.target.value));setEntries([]);setLoaded(false);}}
+                className="bg-[#020617] border border-slate-700 rounded-xl
+                           px-4 py-3 text-white outline-none focus:border-cyan-500">
+                {MONTHS.map((m,i)=><option key={m} value={i+1}>{m}</option>)}
               </select>
             </div>
             <div>
-              <label className="text-[10px] uppercase font-black tracking-widest text-slate-500 block mb-2">Year</label>
-              <select value={year} onChange={e => setYear(Number(e.target.value))}
-                className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:border-cyan-500">
-                {[now.getFullYear()-2, now.getFullYear()-1, now.getFullYear(), now.getFullYear()+1]
-                  .map(y => <option key={y} value={y}>{y}</option>)}
+              <label className="text-[10px] uppercase font-black tracking-widest
+                                text-slate-500 block mb-2">Year</label>
+              <select value={year} onChange={e=>{setYear(Number(e.target.value));setEntries([]);setLoaded(false);}}
+                className="bg-[#020617] border border-slate-700 rounded-xl
+                           px-4 py-3 text-white outline-none focus:border-cyan-500">
+                {[now.getFullYear()-2, now.getFullYear()-1,
+                  now.getFullYear(), now.getFullYear()+1]
+                  .map(y=><option key={y} value={y}>{y}</option>)}
               </select>
             </div>
             <button onClick={handleApply} disabled={loading}
-              className="bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-3 rounded-xl font-bold text-white text-sm shadow-lg hover:-translate-y-0.5 transition-all active:scale-95 disabled:opacity-50 flex items-center gap-2">
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+              className="bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-3
+                         rounded-xl font-bold text-white text-sm shadow-lg
+                         hover:-translate-y-0.5 transition-all active:scale-95
+                         disabled:opacity-50 flex items-center gap-2">
+              <RefreshCw size={16} className={loading?'animate-spin':''}/>
               Apply Filter
             </button>
             <button onClick={handleReset}
-              className="border border-slate-600 text-slate-300 px-6 py-3 rounded-xl font-bold text-sm hover:bg-slate-800 transition-all active:scale-95">
+              className="border border-slate-600 text-slate-300 px-6 py-3
+                         rounded-xl font-bold text-sm hover:bg-slate-800
+                         transition-all active:scale-95">
               Reset
             </button>
           </div>
         </div>
 
-        {/* Table */}
-        {loaded && (
-          <div className="bg-[#0f172a] border border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
-            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-              <p className="text-sm font-bold text-white uppercase italic tracking-tight">
-                Non-Labour Entries — {MONTHS[month-1]} {year}
-              </p>
-              <span className="text-xs text-slate-500">{entries.length} record{entries.length!==1?'s':''}</span>
+        {/* Already Processed banner */}
+        {alreadyProcessed && (
+          <div className="mb-6 bg-amber-900/20 border border-amber-500/40
+                          rounded-xl p-4 flex items-center justify-between">
+            <div className="flex items-center gap-3 text-amber-400">
+              <span className="text-lg">⚠️</span>
+              <div>
+                <p className="font-bold text-sm">Already Processed</p>
+                <p className="text-xs text-amber-300/70">{processedInfo}</p>
+              </div>
             </div>
+            {isAdmin() && (
+              <button onClick={()=>setShowResetConfirm(true)}
+                className="text-xs text-red-400 border border-red-500/30
+                           px-3 py-1.5 rounded-lg hover:bg-red-500/10 transition-all">
+                Reset &amp; Recalculate
+              </button>
+            )}
+          </div>
+        )}
 
+        {/* Detail table */}
+        {loaded && (
+          <div className="bg-[#0f172a] border border-slate-800 rounded-3xl
+                          overflow-hidden shadow-2xl mb-6">
+            <div className="px-6 py-4 border-b border-slate-800
+                            flex items-center justify-between">
+              <p className="text-sm font-bold text-white">
+                Entries — {MONTHS[month-1]} {year}
+                <span className="text-slate-500 font-normal ml-2">
+                  (filtered by entry date)
+                </span>
+              </p>
+              <span className="text-xs text-slate-500">
+                {entries.length} record{entries.length!==1?'s':''}
+              </span>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left">
                 <thead className="bg-slate-800/40 border-b border-slate-700">
                   <tr>
-                    {['EMP NO','SERVICE NO','WORK DATE','BONUS','ACTIONS'].map(h => (
-                      <th key={h} className="px-6 py-3 text-[10px] font-black uppercase tracking-widest text-cyan-400">
+                    {['EMP NO','SERVICE NO','WORK DATE',
+                      'FIRST SLAB','SECOND SLAB','BONUS','STATUS','ACTIONS']
+                      .map(h=>(
+                      <th key={h} className="px-5 py-3 text-[10px] font-black
+                                             uppercase tracking-widest text-cyan-400">
                         {h}
                       </th>
                     ))}
@@ -186,71 +295,123 @@ const NonLabourPayment = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-800">
                   {loading ? (
-                    <tr><td colSpan={5} className="px-6 py-10 text-center text-slate-500">Loading...</td></tr>
+                    <tr><td colSpan={8} className="px-6 py-10 text-center
+                                                    text-slate-500">Loading...</td></tr>
                   ) : paged.length === 0 ? (
-                    <tr><td colSpan={5} className="px-6 py-10 text-center text-slate-500 italic">
-                      No non-labour entries found for {MONTHS[month-1]} {year}.
+                    <tr><td colSpan={8} className="px-6 py-10 text-center
+                                                    text-slate-500 italic">
+                      No entries recorded in {MONTHS[month-1]} {year}.
                     </td></tr>
                   ) : paged.map(entry => (
                     <React.Fragment key={entry.id}>
                       <tr className="hover:bg-white/5 transition-colors">
-                        <td className="px-6 py-4 font-mono font-bold text-white text-sm">{entry.empNo}</td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">{entry.serviceToken || '—'}</td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">{entry.workDate}</td>
-                        <td className="px-6 py-4">
-                          <span className="text-cyan-400 font-black text-sm">
-                            Rs. {calcBonus(entry.firstSlab, entry.secondSlab)}
-                          </span>
-                          <p className="text-[10px] text-slate-500 mt-0.5">
-                            ({Number(entry.firstSlab).toFixed(2)} × 0.50) + ({Number(entry.secondSlab).toFixed(2)} × 0.75)
-                          </p>
+                        <td className="px-5 py-4 font-mono font-bold text-white text-sm">
+                          {entry.empNo}
                         </td>
-                        <td className="px-6 py-4">
+                        <td className="px-5 py-4 text-slate-300 text-sm">
+                          {entry.serviceToken||'—'}
+                        </td>
+                        <td className="px-5 py-4 text-slate-300 text-sm">
+                          {entry.workDate}
+                        </td>
+                        <td className="px-5 py-4 text-slate-300 text-sm tabular-nums">
+                          {Number(entry.firstSlab).toFixed(2)}
+                        </td>
+                        <td className="px-5 py-4 text-slate-300 text-sm tabular-nums">
+                          {Number(entry.secondSlab).toFixed(2)}
+                        </td>
+                        <td className="px-5 py-4">
+                          <span className="text-cyan-400 font-bold text-sm tabular-nums">
+                            Rs. {calcBonus(entry.firstSlab,entry.secondSlab)}
+                          </span>
+                        </td>
+                        {/* STATUS — P badge or dash */}
+                        <td className="px-5 py-4">
+                          <span className={`inline-flex items-center justify-center
+                                           w-7 h-7 rounded-full text-xs font-black ${
+                            entry.processedFlag==='P'
+                              ? 'bg-green-500/20 text-green-400 border border-green-500/40'
+                              : 'bg-slate-700/50 text-slate-500 border border-slate-600'
+                          }`}>
+                            {entry.processedFlag==='P'?'P':'—'}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4">
                           <div className="flex items-center gap-2">
-                            <button onClick={() => startEdit(entry)}
-                              className="p-2 text-cyan-400 hover:bg-cyan-500/10 rounded-lg transition-all active:scale-90"
-                              title="Edit first & second slab (bonus recalculates automatically)">
-                              <Edit2 size={16} />
+                            <button
+                              onClick={()=>startEdit(entry)}
+                              disabled={entry.processedFlag==='P'}
+                              className="p-2 text-cyan-400 hover:bg-cyan-500/10
+                                         rounded-lg transition-all active:scale-90
+                                         disabled:opacity-30 disabled:cursor-not-allowed"
+                              title={entry.processedFlag==='P'
+                                ? 'Cannot edit — already processed'
+                                : 'Edit slabs'}>
+                              <Edit2 size={16}/>
                             </button>
-                            <button onClick={() => handleDelete(entry)}
-                              className="p-2 text-red-500 hover:bg-red-500/10 rounded-lg transition-all active:scale-90"
-                              title="Delete">
-                              <Trash2 size={16} />
+                            <button
+                              onClick={()=>handleDelete(entry)}
+                              disabled={entry.processedFlag==='P'}
+                              className="p-2 text-red-500 hover:bg-red-500/10
+                                         rounded-lg transition-all active:scale-90
+                                         disabled:opacity-30 disabled:cursor-not-allowed"
+                              title={entry.processedFlag==='P'
+                                ? 'Cannot delete — already processed'
+                                : 'Delete'}>
+                              <Trash2 size={16}/>
                             </button>
                           </div>
                         </td>
                       </tr>
 
                       {/* Inline edit row */}
-                      {editingId === entry.id && (
+                      {editingId===entry.id && (
                         <tr className="bg-cyan-900/10 border-l-2 border-cyan-500/40">
-                          <td colSpan={5} className="px-6 py-5">
+                          <td colSpan={8} className="px-6 py-5">
                             <div className="flex flex-wrap items-end gap-4">
-                              <p className="text-xs text-cyan-400 font-bold uppercase tracking-widest w-full mb-1">
-                                Edit Slab Values — Bonus recalculates automatically
+                              <p className="text-xs text-cyan-400 font-bold
+                                           uppercase tracking-widest w-full mb-1">
+                                Edit Slab Values
                               </p>
                               <div>
-                                <label className="text-[10px] text-slate-500 uppercase font-bold block mb-1">First Slab</label>
+                                <label className="text-[10px] text-slate-500
+                                                  uppercase font-bold block mb-1">
+                                  First Slab
+                                </label>
                                 <input type="number" step="0.01" value={editFirst}
-                                  onChange={e => setEditFirst(e.target.value)}
-                                  className="bg-[#020617] border border-slate-700 rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-cyan-500 w-32" />
+                                  onChange={e=>setEditFirst(e.target.value)}
+                                  className="bg-[#020617] border border-slate-700
+                                             rounded-lg px-3 py-2 text-white text-sm
+                                             outline-none focus:border-cyan-500 w-32"/>
                               </div>
                               <div>
-                                <label className="text-[10px] text-slate-500 uppercase font-bold block mb-1">Second Slab</label>
+                                <label className="text-[10px] text-slate-500
+                                                  uppercase font-bold block mb-1">
+                                  Second Slab
+                                </label>
                                 <input type="number" step="0.01" value={editSecond}
-                                  onChange={e => setEditSecond(e.target.value)}
-                                  className="bg-[#020617] border border-slate-700 rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-cyan-500 w-32" />
+                                  onChange={e=>setEditSecond(e.target.value)}
+                                  className="bg-[#020617] border border-slate-700
+                                             rounded-lg px-3 py-2 text-white text-sm
+                                             outline-none focus:border-cyan-500 w-32"/>
                               </div>
                               <div>
-                                <p className="text-[10px] text-slate-500 uppercase font-bold mb-1">New Bonus</p>
-                                <p className="text-cyan-400 font-black text-lg">Rs. {editPreview}</p>
+                                <p className="text-[10px] text-slate-500
+                                              uppercase font-bold mb-1">New Bonus</p>
+                                <p className="text-cyan-400 font-black text-lg">
+                                  Rs. {calcBonus(editFirst,editSecond)}
+                                </p>
                               </div>
-                              <button onClick={() => saveEdit(entry.id)}
-                                className="bg-gradient-to-r from-cyan-500 to-blue-600 px-5 py-2 rounded-lg text-white text-xs font-bold transition-all active:scale-95">
+                              <button onClick={()=>saveEdit(entry.id)}
+                                className="bg-gradient-to-r from-cyan-500 to-blue-600
+                                           px-5 py-2 rounded-lg text-white text-xs
+                                           font-bold transition-all active:scale-95">
                                 Save
                               </button>
                               <button onClick={cancelEdit}
-                                className="border border-slate-600 text-slate-400 px-5 py-2 rounded-lg text-xs hover:bg-slate-800 transition-all active:scale-95">
+                                className="border border-slate-600 text-slate-400
+                                           px-5 py-2 rounded-lg text-xs
+                                           hover:bg-slate-800 transition-all active:scale-95">
                                 Cancel
                               </button>
                             </div>
@@ -262,23 +423,170 @@ const NonLabourPayment = () => {
                 </tbody>
               </table>
             </div>
-
             <div className="px-6">
               <Pagination currentPage={currentPage} totalItems={entries.length}
-                pageSize={PAGE_SIZE} onPageChange={setCurrentPage} />
+                pageSize={PAGE_SIZE} onPageChange={setCurrentPage}/>
             </div>
           </div>
         )}
 
-        {!loaded && !loading && (
+        {/* Calculate button */}
+        {loaded && !alreadyProcessed && entries.length > 0 && (
+          <div className="flex justify-center my-8">
+            <button onClick={handleCalculate} disabled={calculating}
+              className="flex items-center gap-3 bg-gradient-to-r
+                         from-emerald-500 to-teal-600 text-white px-10 py-4
+                         rounded-full font-black text-sm tracking-widest uppercase
+                         shadow-2xl shadow-emerald-500/30 hover:-translate-y-1
+                         transition-all active:scale-95 disabled:opacity-50">
+              <DollarSign size={20}/>
+              {calculating ? 'Calculating...' : 'Calculate Monthly Bonus'}
+            </button>
+          </div>
+        )}
+
+        {/* Summary cards — one per employee */}
+        {savedResults.length > 0 && (
+          <div>
+            <div className="flex items-center gap-3 mb-6">
+              <h2 className="text-2xl font-black italic uppercase tracking-tighter text-white">
+                Bonus Results —{' '}
+                <span className="text-transparent bg-clip-text
+                                 bg-gradient-to-r from-emerald-400 to-teal-400">
+                  {MONTHS[month-1]} {year}
+                </span>
+              </h2>
+              <span className="text-xs font-bold text-green-400 bg-green-500/10
+                               border border-green-500/30 px-3 py-1 rounded-full">
+                ✓ SAVED TO DATABASE
+              </span>
+            </div>
+
+            {/* Cards grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+              {savedResults.map(r => (
+                <div key={r.id}
+                  className="bg-[#0f172a] border border-slate-800 rounded-2xl
+                             p-6 shadow-xl">
+                  <div className="flex items-start justify-between mb-4">
+                    <div>
+                      <p className="text-white font-black text-lg">
+                        [{r.empNo}] {r.empName}
+                      </p>
+                      <p className="text-slate-500 text-xs mt-0.5">
+                        PAY OFFICE: {r.payOffice||'—'} · {r.entryCount} ENTRY(S)
+                        · TOKEN: {r.serviceToken||'—'}
+                      </p>
+                    </div>
+                    <span className="text-xs font-bold text-emerald-400
+                                     bg-emerald-500/10 border border-emerald-500/30
+                                     px-2 py-1 rounded-full">
+                      CALCULATED
+                    </span>
+                  </div>
+                  <div className="space-y-2 text-sm border-t border-slate-800 pt-4">
+                    <div className="flex justify-between text-slate-400">
+                      <span>Total First Slab:</span>
+                      <span className="font-bold text-slate-200">
+                        {Number(r.sumFirstSlab).toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-slate-400">
+                      <span>Total Second Slab:</span>
+                      <span className="font-bold text-slate-200">
+                        {Number(r.sumSecondSlab).toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-slate-400">
+                      <span>Slab 1 (First × 0.50):</span>
+                      <span className="font-bold text-slate-200">
+                        {(Number(r.sumFirstSlab)*0.5).toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-slate-400">
+                      <span>Slab 2 (Second × 0.75):</span>
+                      <span className="font-bold text-slate-200">
+                        {(Number(r.sumSecondSlab)*0.75).toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between font-black text-base pt-2
+                                    border-t border-slate-700 mt-2">
+                      <span className="text-white">GRAND TOTAL</span>
+                      <span className="text-emerald-400">
+                        Rs. {Number(r.grandTotal).toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-slate-600 mt-3">
+                    Calculated {new Date(r.calculatedAt).toLocaleString()} by {r.calculatedBy}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {/* Grand total summary row */}
+            <div className="bg-[#0f172a] border border-emerald-500/20 rounded-2xl
+                            p-5 flex items-center justify-between">
+              <p className="text-slate-400 font-bold">
+                TOTAL — {savedResults.length} employee(s)
+              </p>
+              <p className="text-2xl font-black text-emerald-400">
+                Rs. {savedResults.reduce(
+                  (s,r)=>s+Number(r.grandTotal),0).toFixed(2)}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Empty state */}
+        {!loaded && (
           <div className="flex flex-col items-center justify-center py-24 text-slate-500">
-            <DollarSign size={48} className="mb-4 text-slate-700" />
-            <p className="text-lg font-semibold">Select a month and year, then click Apply Filter</p>
+            <DollarSign size={48} className="mb-4 text-slate-700"/>
+            <p className="text-lg font-semibold">
+              Select a month and year, then click Apply Filter
+            </p>
           </div>
         )}
       </div>
 
-      <ConfirmModal {...confirmModal} onCancel={closeConfirm} />
+      {/* Reset confirm modal */}
+      {showResetConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center
+                        bg-black/80 backdrop-blur-sm">
+          <div className="bg-[#0f172a] border border-red-500/40 rounded-2xl
+                          p-8 max-w-md w-full mx-4 shadow-2xl">
+            <h3 className="text-xl font-black text-white mb-3">
+              ⚠️ Reset Non-Labour Bonus
+            </h3>
+            <p className="text-slate-400 text-sm mb-2">
+              This will DELETE the saved bonus records for{' '}
+              <span className="text-white font-bold">
+                {MONTHS[month-1]} {year}
+              </span>{' '}
+              and un-mark all processed entries.
+            </p>
+            <p className="text-red-400 text-xs mb-6 font-semibold">
+              ⚠️ Only do this if bonuses have NOT yet been paid out.
+            </p>
+            <div className="flex gap-3">
+              <button onClick={doReset}
+                className="flex-1 bg-red-600 hover:bg-red-700 text-white
+                           py-2.5 rounded-xl font-bold text-sm
+                           transition-all active:scale-95">
+                Yes, Reset
+              </button>
+              <button onClick={()=>setShowResetConfirm(false)}
+                className="flex-1 border border-slate-600 text-slate-300
+                           py-2.5 rounded-xl font-bold text-sm
+                           hover:bg-slate-800 transition-all active:scale-95">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal {...confirmModal} onCancel={closeConfirm}/>
     </div>
   );
 };

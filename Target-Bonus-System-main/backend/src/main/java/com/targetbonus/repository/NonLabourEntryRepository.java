@@ -14,16 +14,27 @@ public interface NonLabourEntryRepository extends JpaRepository<NonLabourEntry, 
 
     List<NonLabourEntry> findByEmpNoOrderByWorkDateDesc(Integer empNo);
 
-    @Query("SELECT n FROM NonLabourEntry n WHERE MONTH(n.workDate) = :month " +
-           "AND YEAR(n.workDate) = :year ORDER BY n.empNo ASC, n.workDate ASC")
+    // ── Filter by CREATED_AT (entry date) instead of workDate ──────────────
+    @Query("SELECT n FROM NonLabourEntry n WHERE MONTH(n.createdAt) = :month " +
+           "AND YEAR(n.createdAt) = :year ORDER BY n.empNo ASC, n.workDate ASC")
     List<NonLabourEntry> findByMonthAndYear(
         @Param("month") int month, @Param("year") int year);
 
     boolean existsByEmpNoAndWorkDate(Integer empNo, LocalDate workDate);
 
-    @Query("SELECT n FROM NonLabourEntry n WHERE MONTH(n.workDate) = :month " +
-           "AND YEAR(n.workDate) = :year AND n.processedFlag IS NULL " +
+    @Query("SELECT n FROM NonLabourEntry n WHERE MONTH(n.createdAt) = :month " +
+           "AND YEAR(n.createdAt) = :year AND n.processedFlag IS NULL " +
            "ORDER BY n.empNo ASC")
     List<NonLabourEntry> findUnprocessedByMonthAndYear(
         @Param("month") int month, @Param("year") int year);
+
+    @Query("SELECT DISTINCT n.empNo FROM NonLabourEntry n " +
+           "WHERE MONTH(n.createdAt) = :month AND YEAR(n.createdAt) = :year " +
+           "AND n.processedFlag IS NULL")
+    List<Integer> findDistinctUnprocessedEmpNos(
+        @Param("month") int month, @Param("year") int year);
+
+    // Used to un-mark entries when resetting a month's calculation
+    List<NonLabourEntry> findByEmpNoAndProcessedMonthAndProcessedYear(
+        Integer empNo, Integer processedMonth, Integer processedYear);
 }
