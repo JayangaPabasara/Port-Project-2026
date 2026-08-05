@@ -13,6 +13,7 @@ public class LabourShiftRow {
     private String gangHatchNo;
     private LocalDate dateWorked;
     private String shift;
+    private String shiftLetter;
 
     private String startTime;
     private String stopTime;
@@ -56,6 +57,9 @@ public class LabourShiftRow {
 
     public String getShift() { return shift; }
     public void setShift(String shift) { this.shift = shift; }
+
+    public String getShiftLetter() { return shiftLetter; }
+    public void setShiftLetter(String shiftLetter) { this.shiftLetter = shiftLetter; }
 
     public String getStartTime() { return startTime; }
     public void setStartTime(String startTime) { this.startTime = startTime; }

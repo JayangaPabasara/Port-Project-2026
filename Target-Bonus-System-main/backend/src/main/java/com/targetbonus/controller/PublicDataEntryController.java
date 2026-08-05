@@ -91,10 +91,8 @@ public class PublicDataEntryController {
     @GetMapping("/vessel-entries-month")
     public ResponseEntity<List<VesselEntryResponse>> getVesselEntriesForMonth(
             @RequestParam int month, @RequestParam int year) {
-        LocalDate start = LocalDate.of(year, month, 1);
-        LocalDate end   = start.withDayOfMonth(start.lengthOfMonth());
         List<VesselEntryResponse> results = vesselEntryService
-            .getEntriesForDateRange(start, end).stream()
+            .getEntriesForCreatedMonth(month, year).stream()
             .map(VesselEntryResponse::fromEntity)
             .collect(Collectors.toList());
         return ResponseEntity.ok(results);
@@ -113,6 +111,7 @@ public class PublicDataEntryController {
             row.put("gangHatchNo", m.getGangHatchNo());
             row.put("dateWorked", m.getDateWorked());
             row.put("shift", m.getShift());
+            row.put("shiftLetter", m.getShiftLetter() != null ? m.getShiftLetter() : "A");
             row.put("empNo", m.getEmpNo());
             row.put("computerNo", m.getComputerNo());
             // Prefer token from the manpower entry; fall back to employee.master service token

@@ -20,14 +20,17 @@ public class VesselEntryService {
     private RateFileRepository rateFileRepository;
 
     public VesselEntry createEntry(VesselEntry entry) {
-        if (vesselEntryRepository.existsByVesselNoAndGangHatchNoAndDateWorkedAndShift(
+        if (entry.getShiftLetter() == null || entry.getShiftLetter().isBlank()) {
+            entry.setShiftLetter("A"); // default gang letter
+        }
+        if (vesselEntryRepository.existsByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetter(
                 entry.getVesselNo(), entry.getGangHatchNo(),
-                entry.getDateWorked(), entry.getShift())) {
+                entry.getDateWorked(), entry.getShift(), entry.getShiftLetter())) {
             throw new IllegalArgumentException(
                 "A record for Vessel " + entry.getVesselNo() +
                 " Hatch " + entry.getGangHatchNo() +
                 " on " + entry.getDateWorked() +
-                " Shift " + entry.getShift() + " already exists.");
+                " Shift " + entry.getShiftLetter() + "-" + entry.getShift() + " already exists.");
         }
         if (entry.getCargoCode() != null && (entry.getCargoDetails() == null || entry.getCargoDetails().isBlank())) {
             rateFileRepository.findById(entry.getCargoCode()).ifPresent(rf -> entry.setCargoDetails(rf.getCargoDetails()));
@@ -59,11 +62,30 @@ public class VesselEntryService {
         return vesselEntryRepository.findByDateWorkedBetweenOrderByDateWorkedAsc(start, end);
     }
 
+    public List<VesselEntry> getEntriesForCreatedMonth(int month, int year) {
+        return vesselEntryRepository.findByCreatedMonthAndYear(month, year);
+    }
+
     public Optional<VesselEntry> getEntryById(Long id) {
         return vesselEntryRepository.findById(id);
     }
 
     public VesselEntry updateEntry(VesselEntry entry) {
+        if (entry.getShiftLetter() == null || entry.getShiftLetter().isBlank()) {
+            entry.setShiftLetter("A"); // default gang letter
+        }
+        if (vesselEntryRepository.existsByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetterAndIdNot(
+                entry.getVesselNo(), entry.getGangHatchNo(),
+                entry.getDateWorked(), entry.getShift(), entry.getShiftLetter(), entry.getId())) {
+            throw new IllegalArgumentException(
+                "A record for Vessel " + entry.getVesselNo() +
+                " Hatch " + entry.getGangHatchNo() +
+                " on " + entry.getDateWorked() +
+                " Shift " + entry.getShiftLetter() + "-" + entry.getShift() + " already exists.");
+        }
+        if (entry.getCargoCode() != null && (entry.getCargoDetails() == null || entry.getCargoDetails().isBlank())) {
+            rateFileRepository.findById(entry.getCargoCode()).ifPresent(rf -> entry.setCargoDetails(rf.getCargoDetails()));
+        }
         return vesselEntryRepository.save(entry);
     }
 

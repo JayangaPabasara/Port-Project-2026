@@ -24,9 +24,13 @@ public class ManpowerEntryService {
             throw new IllegalArgumentException("Employee not found: " + entry.getEmpNo());
         }
 
-        if (manpowerEntryRepository.existsByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndEmpNo(
+        if (entry.getShiftLetter() == null || entry.getShiftLetter().isBlank()) {
+            entry.setShiftLetter("A"); // default gang letter
+        }
+
+        if (manpowerEntryRepository.existsByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetterAndEmpNo(
                 entry.getVesselNo(), entry.getGangHatchNo(),
-                entry.getDateWorked(), entry.getShift(), entry.getEmpNo())) {
+                entry.getDateWorked(), entry.getShift(), entry.getShiftLetter(), entry.getEmpNo())) {
             throw new IllegalArgumentException("Employee " + entry.getEmpNo() +
                 " is already registered for this shift.");
         }
@@ -35,9 +39,10 @@ public class ManpowerEntryService {
     }
 
     public List<ManpowerEntry> getEntriesForShift(String vesselNo, String hatch,
-                                                   LocalDate date, String shift) {
+                                                   LocalDate date, String shift, String shiftLetter) {
+        String letter = (shiftLetter == null || shiftLetter.isBlank()) ? "A" : shiftLetter;
         return manpowerEntryRepository
-            .findByVesselNoAndGangHatchNoAndDateWorkedAndShift(vesselNo, hatch, date, shift);
+            .findByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetter(vesselNo, hatch, date, shift, letter);
     }
 
     public List<ManpowerEntry> getAllEntries() {

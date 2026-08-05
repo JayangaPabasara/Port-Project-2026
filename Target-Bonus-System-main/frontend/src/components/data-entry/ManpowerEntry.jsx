@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../utils/axiosConfig';
 import useCurrentUser from '../../utils/useCurrentUser';
-import { CheckCircle, AlertCircle, Plus, Trash2, Edit2, X, Search, Lock } from 'lucide-react';
+import { CheckCircle, AlertCircle, Plus, Trash2, Edit2, X, Search, Lock, ArrowRightLeft } from 'lucide-react';
 import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
 
@@ -302,16 +302,14 @@ const NonLaborTab = () => {
                   {selectedEmployee.designation && (
                     <span className="text-slate-500 text-xs">({selectedEmployee.designation})</span>
                   )}
-                  {!editingId && (
-                    <button
-                      type="button"
-                      onClick={clearSelectedEmployee}
-                      className="ml-auto p-1 text-slate-400 hover:text-white transition-all"
-                      title="Clear selection"
-                    >
-                      <X size={16} />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={clearSelectedEmployee}
+                    className="ml-auto p-1 text-slate-400 hover:text-white transition-all"
+                    title="Clear selection"
+                  >
+                    <X size={16} />
+                  </button>
                 </div>
               ) : (
                 <div className="relative">
@@ -349,11 +347,11 @@ const NonLaborTab = () => {
             <div>
               <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Work Date *</label>
               <input
-                type="date" value={form.workDate} disabled={!!editingId}
+                type="date" value={form.workDate}
                 onChange={(e) => handleChange('workDate', e.target.value)}
                 max={new Date().toISOString().split('T')[0]}
                 style={{ colorScheme: 'dark' }}
-                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed disabled:text-slate-500 disabled:border-slate-600"
+                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
               />
             </div>
           </div>
@@ -527,6 +525,7 @@ const LaborTab = () => {
     gangHatchNo: '',
     dateWorked: todayStr(),
     shift: '',
+    shiftLetter: 'A',
   });
 
   const [selectedEmployee, setSelectedEmployee] = useState(null);
@@ -632,7 +631,7 @@ const LaborTab = () => {
       setRoster([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.vesselNo, form.gangHatchNo, form.dateWorked, form.shift]);
+  }, [form.vesselNo, form.gangHatchNo, form.dateWorked, form.shift, form.shiftLetter]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -710,6 +709,7 @@ const LaborTab = () => {
           gangHatchNo: form.gangHatchNo,
           dateWorked: form.dateWorked,
           shift: form.shift,
+          shiftLetter: form.shiftLetter,
         },
       });
       setRoster(res.data || []);
@@ -815,6 +815,7 @@ const LaborTab = () => {
       gangHatchNo: form.gangHatchNo,
       dateWorked: form.dateWorked,
       shift: form.shift,
+      shiftLetter: form.shiftLetter,
       empNo: selectedEmployee.empNo,
       tokenNo: tokenNo.trim() || null,
     };
@@ -1033,6 +1034,31 @@ const LaborTab = () => {
             </div>
           </div>
 
+          {/* A/B shift letter toggle — placed after the Shift dropdown */}
+          <div>
+            <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">
+              Gang Letter
+            </label>
+            <div className="flex items-center gap-2">
+              <span className={`px-4 py-2.5 rounded-xl font-black text-sm ${
+                form.shiftLetter === 'A'
+                  ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                  : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+              }`}>
+                {form.shiftLetter}
+              </span>
+              <button type="button"
+                onClick={() => setForm((prev) => ({
+                  ...prev, shiftLetter: prev.shiftLetter === 'A' ? 'B' : 'A',
+                }))}
+                title="Toggle A/B"
+                className="p-2.5 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700
+                           border border-slate-700 transition-all active:scale-90">
+                <ArrowRightLeft size={15} />
+              </button>
+            </div>
+          </div>
+
           <div className="relative">
             <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Emp No. / Computer No.</label>
             {selectedEmployee ? (
@@ -1243,7 +1269,7 @@ const LaborTab = () => {
                         <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${
                           entry.shift === 'D' ? 'bg-blue-500/20 text-blue-400' : 'bg-purple-500/20 text-purple-400'
                         }`}>
-                          {entry.shift === 'D' ? 'Day' : 'Night'}
+                          {entry.shift === 'D' ? 'Day' : 'Night'} ({entry.shiftLetter || 'A'})
                         </span>
                       </td>
                       <td className="px-6 py-4 text-sm">{entry.empNo}</td>

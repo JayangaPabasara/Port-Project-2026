@@ -10,7 +10,7 @@ import java.time.LocalTime;
 @Entity
 @Table(name = "vessel_entries",
     uniqueConstraints = @UniqueConstraint(
-        columnNames = {"vessel_no", "gang_hatch_no", "date_worked", "shift"}
+        columnNames = {"vessel_no", "gang_hatch_no", "date_worked", "shift", "shift_letter"}
     ))
 public class VesselEntry {
 
@@ -29,6 +29,9 @@ public class VesselEntry {
 
     @Column(name = "shift", length = 1, nullable = false)
     private String shift;
+
+    @Column(name = "shift_letter", length = 1, nullable = false)
+    private String shiftLetter;   // "A" or "B" — identifies the work gang/section
 
     @Column(name = "vessel_name", length = 20)
     private String vesselName;
@@ -87,6 +90,9 @@ public class VesselEntry {
 
     public String getShift() { return shift; }
     public void setShift(String shift) { this.shift = shift; }
+
+    public String getShiftLetter() { return shiftLetter; }
+    public void setShiftLetter(String shiftLetter) { this.shiftLetter = shiftLetter; }
 
     public String getVesselName() { return vesselName; }
     public void setVesselName(String vesselName) { this.vesselName = vesselName; }

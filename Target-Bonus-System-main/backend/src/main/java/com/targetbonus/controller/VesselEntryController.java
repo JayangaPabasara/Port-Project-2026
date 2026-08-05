@@ -35,6 +35,7 @@ public class VesselEntryController {
             entry.setGangHatchNo(request.getGangHatchNo());
             entry.setDateWorked(request.getDateWorked());
             entry.setShift(request.getShift());
+            entry.setShiftLetter(request.getShiftLetter() != null ? request.getShiftLetter() : "A");
             entry.setVesselName(request.getVesselName());
             entry.setWorkPoint(request.getWorkPoint());
             entry.setActualStartTime(parseTime(request.getActualStartTime()));
@@ -76,6 +77,15 @@ public class VesselEntryController {
             VesselEntry entry = vesselEntryService.getEntryById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Vessel entry not found: " + id));
 
+            // vesselNo/gangHatchNo/dateWorked/shift feed the record's composite
+            // business key, but the update below always targets the row by its
+            // primary key `id`, so changing them here renames the key in place
+            // instead of creating a duplicate row.
+            entry.setVesselNo(request.getVesselNo());
+            entry.setGangHatchNo(request.getGangHatchNo());
+            entry.setDateWorked(request.getDateWorked());
+            entry.setShift(request.getShift());
+            entry.setShiftLetter(request.getShiftLetter() != null ? request.getShiftLetter() : "A");
             entry.setVesselName(request.getVesselName());
             entry.setWorkPoint(request.getWorkPoint());
             entry.setActualStartTime(parseTime(request.getActualStartTime()));

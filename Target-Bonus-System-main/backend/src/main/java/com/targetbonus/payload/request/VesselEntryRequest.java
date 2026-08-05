@@ -8,6 +8,7 @@ public class VesselEntryRequest {
     private String gangHatchNo;
     private LocalDate dateWorked;
     private String shift;
+    private String shiftLetter;   // "A" or "B"
     private String vesselName;
     private String workPoint;
     private String actualStartTime;
@@ -30,6 +31,9 @@ public class VesselEntryRequest {
 
     public String getShift() { return shift; }
     public void setShift(String shift) { this.shift = shift; }
+
+    public String getShiftLetter() { return shiftLetter; }
+    public void setShiftLetter(String shiftLetter) { this.shiftLetter = shiftLetter; }
 
     public String getVesselName() { return vesselName; }
     public void setVesselName(String vesselName) { this.vesselName = vesselName; }

@@ -15,6 +15,7 @@ const EmployeeMasterFile = () => {
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({ empNo: '', name: '', empCategory: '', serviceToken: '', payOffice: '' });
+  const [empNoError, setEmpNoError] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [showAddOffice, setShowAddOffice] = useState(false);
@@ -67,6 +68,7 @@ const EmployeeMasterFile = () => {
   const resetForm = () => {
     setFormData({ empNo: '', name: '', empCategory: '', serviceToken: '', payOffice: '' });
     setEditingId(null);
+    setEmpNoError('');
     setShowAddOffice(false);
     setNewOffice('');
     setOfficeError('');
@@ -74,11 +76,22 @@ const EmployeeMasterFile = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(''); setSuccess('');
+    setError(''); setSuccess(''); setEmpNoError('');
     if (!isAdmin()) { setError('Unauthorised'); return; }
+
+    const empNoTrimmed = formData.empNo.toString().trim();
+    if (!empNoTrimmed) {
+      setEmpNoError('Emp. No is required.');
+      return;
+    }
+    if (!/^\d+$/.test(empNoTrimmed)) {
+      setEmpNoError('Emp. No must be numeric.');
+      return;
+    }
+
     try {
       const payload = {
-        empNo: parseInt(formData.empNo, 10),
+        empNo: parseInt(empNoTrimmed, 10),
         name: formData.name.trim(),
         empCategory: formData.empCategory !== '' ? parseInt(formData.empCategory, 10) : null,
         serviceToken: formData.serviceToken.trim(),
@@ -195,13 +208,15 @@ const EmployeeMasterFile = () => {
                 <input
                   type="number"
                   required
-                  disabled={!!editingId}
                   max={999999}
                   min={0}
                   value={formData.empNo}
-                  onChange={(e) => setFormData({ ...formData, empNo: e.target.value })}
-                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none transition-all text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                  onChange={(e) => { setFormData({ ...formData, empNo: e.target.value }); setEmpNoError(''); }}
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none transition-all text-white font-bold"
                 />
+                {empNoError && (
+                  <p className="text-xs text-red-400 font-semibold mt-1">{empNoError}</p>
+                )}
               </div>
               <div className="space-y-2">
                 <label className="text-[10px] uppercase font-black tracking-widest text-slate-500">Name</label>

@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "manpower_entries",
     uniqueConstraints = @UniqueConstraint(
-        columnNames = {"vessel_no", "gang_hatch_no", "date_worked", "shift", "emp_no"}
+        columnNames = {"vessel_no", "gang_hatch_no", "date_worked", "shift", "shift_letter", "emp_no"}
     ))
 public class ManpowerEntry {
 
@@ -27,6 +27,9 @@ public class ManpowerEntry {
 
     @Column(name = "shift", length = 1, nullable = false)
     private String shift;
+
+    @Column(name = "shift_letter", length = 1)
+    private String shiftLetter;   // "A" or "B" — must match the vessel entry's shiftLetter
 
     @Column(name = "emp_no", nullable = false)
     private Integer empNo;
@@ -82,6 +85,9 @@ public class ManpowerEntry {
 
     public String getShift() { return shift; }
     public void setShift(String shift) { this.shift = shift; }
+
+    public String getShiftLetter() { return shiftLetter; }
+    public void setShiftLetter(String shiftLetter) { this.shiftLetter = shiftLetter; }
 
     public Integer getEmpNo() { return empNo; }
     public void setEmpNo(Integer empNo) { this.empNo = empNo; }
