@@ -42,6 +42,7 @@ public class ManpowerEntryController {
             entry.setGangHatchNo(request.getGangHatchNo());
             entry.setDateWorked(request.getDateWorked());
             entry.setShift(request.getShift());
+            entry.setShiftLetter(request.getShiftLetter() != null ? request.getShiftLetter() : "A");
             entry.setEmpNo(request.getEmpNo());
             entry.setComputerNo(request.getComputerNo());
             // If token not provided, prefer the employee's service token from master file
@@ -74,8 +75,9 @@ public class ManpowerEntryController {
             @RequestParam String vesselNo,
             @RequestParam String gangHatchNo,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateWorked,
-            @RequestParam String shift) {
-        return manpowerEntryService.getEntriesForShift(vesselNo, gangHatchNo, dateWorked, shift).stream()
+            @RequestParam String shift,
+            @RequestParam(required = false) String shiftLetter) {
+        return manpowerEntryService.getEntriesForShift(vesselNo, gangHatchNo, dateWorked, shift, shiftLetter).stream()
             .map(this::toResponse)
             .collect(Collectors.toList());
     }

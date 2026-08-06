@@ -13,6 +13,7 @@ public class VesselEntryResponse {
     private String gangHatchNo;
     private LocalDate dateWorked;
     private String shift;
+    private String shiftLetter;
     private String vesselName;
     private String workPoint;
     private String actualStartTime;
@@ -36,6 +37,7 @@ public class VesselEntryResponse {
         r.gangHatchNo = entry.getGangHatchNo();
         r.dateWorked = entry.getDateWorked();
         r.shift = entry.getShift();
+        r.shiftLetter = entry.getShiftLetter() != null ? entry.getShiftLetter() : "A";
         r.vesselName = entry.getVesselName();
         r.workPoint = entry.getWorkPoint();
         r.actualStartTime = entry.getActualStartTime() != null ? entry.getActualStartTime().format(TIME_FMT) : null;
@@ -53,7 +55,10 @@ public class VesselEntryResponse {
         if (vesselNo == null || gangHatchNo == null || dateWorked == null || shift == null) {
             return null;
         }
-        return vesselNo + " " + gangHatchNo + " " + dateWorked.format(KEY_DATE_FMT) + shift;
+        String letter = shiftLetter != null ? shiftLetter : "A";
+        return vesselNo + " " + gangHatchNo + " " +
+               dateWorked.format(KEY_DATE_FMT) + letter + shift;
+        // Example: "25-4419 04 20/09/2025AD" (A-Day), "25-4419 04 20/09/2025BN" (B-Night)
     }
 
     public Long getId() { return id; }
@@ -70,6 +75,9 @@ public class VesselEntryResponse {
 
     public String getShift() { return shift; }
     public void setShift(String shift) { this.shift = shift; }
+
+    public String getShiftLetter() { return shiftLetter; }
+    public void setShiftLetter(String shiftLetter) { this.shiftLetter = shiftLetter; }
 
     public String getVesselName() { return vesselName; }
     public void setVesselName(String vesselName) { this.vesselName = vesselName; }

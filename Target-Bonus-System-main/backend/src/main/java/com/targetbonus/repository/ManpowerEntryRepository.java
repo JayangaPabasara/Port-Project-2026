@@ -12,13 +12,25 @@ import java.util.List;
 @Repository
 public interface ManpowerEntryRepository extends JpaRepository<ManpowerEntry, Long> {
 
+    /**
+     * Retained for backward compatibility only — once a shift can have both an
+     * 'A' and 'B' gang (shiftLetter), this silently returns BOTH gangs' rows
+     * mixed together. Use findByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetter
+     * instead wherever the roster must be scoped to a single gang.
+     */
     List<ManpowerEntry> findByVesselNoAndGangHatchNoAndDateWorkedAndShift(
         String vesselNo, String gangHatchNo, LocalDate dateWorked, String shift);
+
+    List<ManpowerEntry> findByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetter(
+        String vesselNo, String gangHatchNo, LocalDate dateWorked, String shift, String shiftLetter);
 
     List<ManpowerEntry> findByDateWorked(LocalDate dateWorked);
 
     boolean existsByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndEmpNo(
         String vesselNo, String gangHatchNo, LocalDate dateWorked, String shift, Integer empNo);
+
+    boolean existsByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetterAndEmpNo(
+        String vesselNo, String gangHatchNo, LocalDate dateWorked, String shift, String shiftLetter, Integer empNo);
 
     // ── Filter by CREATED_AT (entry date) instead of dateWorked ────────────
     @Query("SELECT m FROM ManpowerEntry m WHERE MONTH(m.createdAt) = :month " +

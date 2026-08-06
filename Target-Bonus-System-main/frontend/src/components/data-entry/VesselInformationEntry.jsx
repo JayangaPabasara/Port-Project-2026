@@ -22,6 +22,7 @@ const emptyForm = {
   vesselNo: '',
   gangHatchNo: '',
   shift: 'D',
+  shiftLetter: 'A',
   dateWorked: todayStr(),
   vesselName: '',
   workPoint: '',
@@ -217,6 +218,7 @@ const VesselInformationEntry = () => {
       vesselNo: entry.vesselNo,
       gangHatchNo: entry.gangHatchNo,
       shift: entry.shift,
+      shiftLetter: entry.shiftLetter || 'A',
       dateWorked: entry.dateWorked,
       vesselName: entry.vesselName || '',
       workPoint: entry.workPoint || '',
@@ -246,7 +248,8 @@ const VesselInformationEntry = () => {
         e.vesselNo === form.vesselNo.trim() &&
         e.gangHatchNo === form.gangHatchNo.trim() &&
         e.dateWorked === form.dateWorked &&
-        e.shift === form.shift
+        e.shift === form.shift &&
+        (e.shiftLetter || 'A') === form.shiftLetter
     );
 
   const handleSubmit = async (e) => {
@@ -273,6 +276,7 @@ const VesselInformationEntry = () => {
       gangHatchNo: form.gangHatchNo.trim(),
       dateWorked: form.dateWorked,
       shift: form.shift,
+      shiftLetter: form.shiftLetter,
       vesselName: form.vesselName.trim() || null,
       workPoint: form.workPoint || null,
       actualStartTime: form.actualStartTime || null,
@@ -372,7 +376,7 @@ const VesselInformationEntry = () => {
               <div>
                 <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Vessel No. *</label>
                 <input
-                  type="text" maxLength={7} value={form.vesselNo} disabled={!!editingId}
+                  type="text" maxLength={7} value={form.vesselNo}
                   onChange={(e) => {
                     handleChange('vesselNo', e.target.value);
                     // Clear existing timeout
@@ -385,21 +389,23 @@ const VesselInformationEntry = () => {
                   }}
                   onBlur={(e) => fetchVesselName(e.target.value)}
                   placeholder="e.g. 25-4419"
-                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white disabled:opacity-50 disabled:cursor-not-allowed disabled:text-slate-500 disabled:border-slate-600"
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Gang/Hatch No *</label>
                 <input
-                  type="text" maxLength={10} value={form.gangHatchNo} disabled={!!editingId}
+                  type="text" maxLength={10} value={form.gangHatchNo}
                   onChange={(e) => handleChange('gangHatchNo', e.target.value)}
                   placeholder="e.g. 04"
-                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white disabled:opacity-50 disabled:cursor-not-allowed disabled:text-slate-500 disabled:border-slate-600"
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Shift (D/N) *</label>
                 <div className="flex items-center gap-3">
+
+                  {/* Existing D/N toggle */}
                   <span className={`px-4 py-3 rounded-xl font-black text-xs uppercase tracking-widest ${
                     form.shift === 'D'
                       ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40'
@@ -408,11 +414,35 @@ const VesselInformationEntry = () => {
                     {form.shift === 'D' ? 'DAY' : 'NIGHT'}
                   </span>
                   <button
-                    type="button" onClick={toggleShift} title="Toggle shift" disabled={!!editingId}
-                    className="p-3 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all active:scale-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                    type="button" onClick={toggleShift} title="Toggle Day/Night"
+                    className="p-3 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all active:scale-90"
                   >
                     <ArrowRightLeft size={16} />
                   </button>
+
+                  {/* A/B gang letter toggle */}
+                  <span className={`px-4 py-3 rounded-xl font-black text-sm uppercase tracking-widest ${
+                    form.shiftLetter === 'A'
+                      ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                      : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                  }`}>
+                    {form.shiftLetter}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({
+                      ...prev,
+                      shiftLetter: prev.shiftLetter === 'A' ? 'B' : 'A',
+                    }))}
+                    title="Toggle A/B gang shift"
+                    className="p-3 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all active:scale-90"
+                  >
+                    <ArrowRightLeft size={16} />
+                  </button>
+
+                  <span className="text-slate-500 text-xs font-bold">
+                    → {form.shiftLetter}-{form.shift === 'D' ? 'Day' : 'Night'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -422,11 +452,11 @@ const VesselInformationEntry = () => {
               <div>
                 <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Date Worked *</label>
                 <input
-                  type="date" value={form.dateWorked} disabled={!!editingId}
+                  type="date" value={form.dateWorked}
                   onChange={(e) => handleChange('dateWorked', e.target.value)}
                   max={new Date().toISOString().split('T')[0]}
                   style={{ colorScheme: 'dark' }}
-                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed disabled:text-slate-500 disabled:border-slate-600"
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
                 />
               </div>
               <div>
@@ -664,11 +694,20 @@ const VesselInformationEntry = () => {
                       <td className="px-6 py-4 text-sm">{entry.gangHatchNo}</td>
                       <td className="px-6 py-4 text-sm">{entry.dateWorked}</td>
                       <td className="px-6 py-4 text-sm">
-                        <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${
-                          entry.shift === 'D' ? 'bg-blue-500/20 text-blue-400' : 'bg-purple-500/20 text-purple-400'
-                        }`}>
-                          {entry.shift === 'D' ? 'Day' : 'Night'}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${
+                            entry.shift === 'D' ? 'bg-blue-500/20 text-blue-400' : 'bg-purple-500/20 text-purple-400'
+                          }`}>
+                            {entry.shift === 'D' ? 'Day' : 'Night'}
+                          </span>
+                          <span className={`px-2 py-1 rounded-md text-[10px] font-black ${
+                            (entry.shiftLetter || 'A') === 'A'
+                              ? 'bg-amber-500/20 text-amber-400'
+                              : 'bg-emerald-500/20 text-emerald-400'
+                          }`}>
+                            {entry.shiftLetter || 'A'}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-6 py-4 text-sm">{entry.vesselName || '—'}</td>
                       <td className="px-6 py-4 text-sm">{entry.workPoint || '—'}</td>

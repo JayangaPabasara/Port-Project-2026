@@ -73,9 +73,10 @@ public class LabourPaymentService {
         List<LabourShiftRow> rows = new ArrayList<>();
         for (ManpowerEntry mp : entries) {
             Optional<VesselEntry> veOpt = vesselEntryRepository
-                    .findByVesselNoAndGangHatchNoAndDateWorkedAndShift(
+                    .findByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetter(
                             mp.getVesselNo(), mp.getGangHatchNo(),
-                            mp.getDateWorked(), mp.getShift());
+                            mp.getDateWorked(), mp.getShift(),
+                            mp.getShiftLetter() != null ? mp.getShiftLetter() : "A");
 
             if (veOpt.isEmpty())
                 continue;
@@ -111,9 +112,10 @@ public class LabourPaymentService {
 
         for (ManpowerEntry mp : entries) {
             Optional<VesselEntry> veOpt = vesselEntryRepository
-                    .findByVesselNoAndGangHatchNoAndDateWorkedAndShift(
+                    .findByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetter(
                             mp.getVesselNo(), mp.getGangHatchNo(),
-                            mp.getDateWorked(), mp.getShift());
+                            mp.getDateWorked(), mp.getShift(),
+                            mp.getShiftLetter() != null ? mp.getShiftLetter() : "A");
             if (veOpt.isEmpty())
                 continue;
 
@@ -166,11 +168,13 @@ public class LabourPaymentService {
         row.setGangHatchNo(ve.getGangHatchNo());
         row.setDateWorked(ve.getDateWorked());
         row.setShift(ve.getShift());
+        row.setShiftLetter(ve.getShiftLetter() != null ? ve.getShiftLetter() : "A");
 
         if (ve.getVesselNo() != null && ve.getGangHatchNo() != null
                 && ve.getDateWorked() != null && ve.getShift() != null) {
+            String letter = ve.getShiftLetter() != null ? ve.getShiftLetter() : "A";
             row.setVesselKey(ve.getVesselNo() + " " + ve.getGangHatchNo() + " "
-                    + ve.getDateWorked().format(KEY_DATE_FMT) + ve.getShift());
+                    + ve.getDateWorked().format(KEY_DATE_FMT) + letter + ve.getShift());
         }
 
         row.setStartTime(ve.getActualStartTime() != null
@@ -322,9 +326,10 @@ public class LabourPaymentService {
 
             for (ManpowerEntry mp : entries) {
                 Optional<VesselEntry> veOpt =
-                    vesselEntryRepository.findByVesselNoAndGangHatchNoAndDateWorkedAndShift(
+                    vesselEntryRepository.findByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetter(
                         mp.getVesselNo(), mp.getGangHatchNo(),
-                        mp.getDateWorked(), mp.getShift());
+                        mp.getDateWorked(), mp.getShift(),
+                        mp.getShiftLetter() != null ? mp.getShiftLetter() : "A");
 
                 if (veOpt.isEmpty()) continue;
 

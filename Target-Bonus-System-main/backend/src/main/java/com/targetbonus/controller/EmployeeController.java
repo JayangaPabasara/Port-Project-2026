@@ -15,18 +15,19 @@ import java.util.List;
 @CrossOrigin(origins = "*", maxAge = 3600)
 @RestController
 @RequestMapping("/api/employees")
-@PreAuthorize("hasAnyRole('ADMIN','PAYMENT_OFFICER','DATA_ENTRY')")
 public class EmployeeController {
 
     @Autowired
     private EmployeeService employeeService;
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','PAYMENT_OFFICER','DATA_ENTRY')")
     public List<Employee> getAllEmployees() {
         return employeeService.getAllEmployees();
     }
 
     @GetMapping("/{empNo}")
+    @PreAuthorize("hasAnyRole('ADMIN','PAYMENT_OFFICER','DATA_ENTRY')")
     public ResponseEntity<Employee> getEmployeeByEmpNo(@PathVariable Integer empNo) {
         return employeeService.getEmployeeByEmpNo(empNo)
                 .map(ResponseEntity::ok)
@@ -34,6 +35,7 @@ public class EmployeeController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN','PAYMENT_OFFICER','DATA_ENTRY')")
     public ResponseEntity<?> createEmployee(@RequestBody EmployeeRequest request) {
         try {
             Employee employee = new Employee(request.getEmpNo(), request.getName(), request.getEmpCategory(),
@@ -46,6 +48,7 @@ public class EmployeeController {
     }
 
     @PutMapping("/{empNo}")
+    @PreAuthorize("hasAnyRole('ADMIN','PAYMENT_OFFICER','DATA_ENTRY')")
     public ResponseEntity<?> updateEmployee(@PathVariable Integer empNo, @RequestBody EmployeeRequest request) {
         try {
             Employee employee = new Employee(empNo, request.getName(), request.getEmpCategory(),
@@ -58,6 +61,7 @@ public class EmployeeController {
     }
 
     @DeleteMapping("/{empNo}")
+    @PreAuthorize("hasAnyRole('ADMIN','PAYMENT_OFFICER','DATA_ENTRY')")
     public ResponseEntity<?> deleteEmployee(@PathVariable Integer empNo) {
         try {
             employeeService.deleteEmployee(empNo);

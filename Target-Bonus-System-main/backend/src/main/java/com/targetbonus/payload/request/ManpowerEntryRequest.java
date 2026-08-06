@@ -7,6 +7,7 @@ public class ManpowerEntryRequest {
     private String gangHatchNo;
     private LocalDate dateWorked;
     private String shift;
+    private String shiftLetter;   // "A" or "B"
     private Integer empNo;
     private String computerNo;
     private String tokenNo;
@@ -24,6 +25,9 @@ public class ManpowerEntryRequest {
 
     public String getShift() { return shift; }
     public void setShift(String shift) { this.shift = shift; }
+
+    public String getShiftLetter() { return shiftLetter; }
+    public void setShiftLetter(String shiftLetter) { this.shiftLetter = shiftLetter; }
 
     public Integer getEmpNo() { return empNo; }
     public void setEmpNo(Integer empNo) { this.empNo = empNo; }

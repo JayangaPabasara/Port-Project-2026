@@ -22,6 +22,8 @@ public interface NonLabourEntryRepository extends JpaRepository<NonLabourEntry, 
 
     boolean existsByEmpNoAndWorkDate(Integer empNo, LocalDate workDate);
 
+    boolean existsByEmpNoAndWorkDateAndIdNot(Integer empNo, LocalDate workDate, Long id);
+
     @Query("SELECT n FROM NonLabourEntry n WHERE MONTH(n.createdAt) = :month " +
            "AND YEAR(n.createdAt) = :year AND n.processedFlag IS NULL " +
            "ORDER BY n.empNo ASC")

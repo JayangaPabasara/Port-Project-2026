@@ -54,12 +54,32 @@ public class NonLabourEntryService {
         return nonLabourEntryRepository.save(entry);
     }
 
-    public NonLabourEntry update(Long id, BigDecimal firstSlab, BigDecimal secondSlab) {
+    public NonLabourEntry update(Long id, Integer empNo, LocalDate workDate,
+                                  BigDecimal firstSlab, BigDecimal secondSlab) {
         NonLabourEntry e = nonLabourEntryRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("Entry not found: " + id));
         if ("P".equals(e.getProcessedFlag())) {
             throw new IllegalArgumentException("Cannot edit a processed entry.");
         }
+
+        // empNo/workDate are optional here — callers that only edit slab values
+        // (e.g. the Non-Labour Payment page) omit them, so fall back to the
+        // entry's current values rather than nulling out the business key.
+        Integer targetEmpNo = empNo != null ? empNo : e.getEmpNo();
+        LocalDate targetWorkDate = workDate != null ? workDate : e.getWorkDate();
+
+        if (!employeeRepository.existsById(targetEmpNo)) {
+            throw new IllegalArgumentException("Employee not found: " + targetEmpNo);
+        }
+        if (nonLabourEntryRepository.existsByEmpNoAndWorkDateAndIdNot(targetEmpNo, targetWorkDate, id)) {
+            throw new IllegalArgumentException(
+                "A record for employee " + targetEmpNo + " on " + targetWorkDate + " already exists.");
+        }
+        // empNo/workDate feed the record's composite business key, but this
+        // always targets the row by its primary key `id`, so changing them
+        // here renames the key in place instead of creating a duplicate row.
+        e.setEmpNo(targetEmpNo);
+        e.setWorkDate(targetWorkDate);
         e.setFirstSlab(firstSlab);
         e.setSecondSlab(secondSlab);
         e.setBonusAmount(firstSlab.multiply(new BigDecimal("0.50"))

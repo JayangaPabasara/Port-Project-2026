@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS vessel_entries (
     gang_hatch_no   VARCHAR(10) NOT NULL,
     date_worked     DATE        NOT NULL,
     shift           VARCHAR(1)  NOT NULL,
+    shift_letter    VARCHAR(1)  NOT NULL DEFAULT 'A',
     vessel_name     VARCHAR(20),
     work_point      VARCHAR(6),
     actual_start_time TIME,
@@ -83,7 +84,7 @@ CREATE TABLE IF NOT EXISTS vessel_entries (
     tonnage         DECIMAL(8,2),
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_vessel_entry UNIQUE (vessel_no, gang_hatch_no, date_worked, shift)
+    CONSTRAINT uq_vessel_entry UNIQUE (vessel_no, gang_hatch_no, date_worked, shift, shift_letter)
 );
 
 -- Manpower Entries table (Data Entry: Manpower(Labor) details file)
@@ -93,10 +94,11 @@ CREATE TABLE IF NOT EXISTS manpower_entries (
     gang_hatch_no   VARCHAR(10) NOT NULL,
     date_worked     DATE        NOT NULL,
     shift           VARCHAR(1)  NOT NULL,
+    shift_letter    VARCHAR(1)  NOT NULL DEFAULT 'A',
     emp_no          INTEGER     NOT NULL,
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_manpower_entry UNIQUE (vessel_no, gang_hatch_no, date_worked, shift, emp_no)
+    CONSTRAINT uq_manpower_entry UNIQUE (vessel_no, gang_hatch_no, date_worked, shift, shift_letter, emp_no)
 );
 
 -- Labour Bonus Payments table (one row per employee per month)
