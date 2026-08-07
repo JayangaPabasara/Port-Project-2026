@@ -1,22 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
 import useCurrentUser from '../../utils/useCurrentUser';
-import { CheckCircle, AlertCircle, Plus, Trash2, Edit2, X, Search, Lock, ArrowRightLeft } from 'lucide-react';
+import { Plus, Trash2, Edit2, X, Search, Lock, ArrowRightLeft } from 'lucide-react';
 import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
+import ExportBar from '../layout/ExportBar';
+import InquireBox from '../layout/InquireBox';
+import { exportTablePDF, exportTableExcel } from '../../utils/exportUtils';
 
 const PAGE_SIZE = 10;
 
 const todayStr = () => new Date().toISOString().split('T')[0];
 
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-const now = new Date();
-const currentMonth = now.getMonth() + 1;
-const currentYear = now.getFullYear();
-const YEAR_OPTIONS = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1];
+// 'D' = Day, 'N' = Night, 'DN' = combined Day & Night shift.
+const shiftLabel = (s) => (s === 'D' ? 'Day' : s === 'N' ? 'Night' : 'Day & Night');
+const shiftBadgeClass = (s) =>
+  s === 'D' ? 'bg-blue-500/20 text-blue-400'
+    : s === 'N' ? 'bg-purple-500/20 text-purple-400'
+      : 'bg-teal-500/20 text-teal-400';
 
 const ManpowerEntry = () => {
   useCurrentUser();
@@ -80,11 +82,14 @@ const ManpowerEntry = () => {
 
 const nonLabourEmptyForm = {
   workDate: todayStr(),
+  vesselNo: '',
+  shift: 'D',
   firstSlab: '',
   secondSlab: '',
 };
 
 const NonLaborTab = () => {
+  const { user } = useCurrentUser();
   const [form, setForm] = useState(nonLabourEmptyForm);
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -93,17 +98,16 @@ const NonLaborTab = () => {
   const debounceRef = useRef(null);
 
   const [bonusPreview, setBonusPreview] = useState('0.00');
+  const [shiftError, setShiftError] = useState('');
 
   const [editingId, setEditingId] = useState(null);
 
-  const [filterMonth, setFilterMonth] = useState(currentMonth);
-  const [filterYear, setFilterYear] = useState(currentYear);
+  const [rangeFrom, setRangeFrom] = useState('');
+  const [rangeTo, setRangeTo] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-
-  const [status, setStatus] = useState({ success: '', error: '' });
 
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', onConfirm: null,
@@ -136,13 +140,27 @@ const NonLaborTab = () => {
     return () => clearTimeout(debounceRef.current);
   }, [searchQuery]);
 
+  useEffect(() => {
+    if (rangeFrom && rangeTo) {
+      fetchRangeEntries();
+    } else {
+      setEntries([]);
+    }
+    setCurrentPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeFrom, rangeTo]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm]);
+
   const searchEmployees = async (q) => {
     try {
       const res = await api.get('/api/public/data-entry/employee-search', { params: { q } });
       setSearchResults(res.data || []);
       setShowResults(true);
     } catch (err) {
-      setStatus((prev) => ({ ...prev, error: 'Employee search failed.' }));
+      toast.error('Employee search failed.');
     }
   };
 
@@ -162,26 +180,23 @@ const NonLaborTab = () => {
   };
 
   const resetForm = () => {
-    setForm(nonLabourEmptyForm);
+    setForm({ ...nonLabourEmptyForm, vesselNo: '' });
     setSelectedEmployee(null);
     setSearchQuery('');
     setSearchResults([]);
+    setShiftError('');
   };
 
-  const fetchEntries = async (month = filterMonth, year = filterYear) => {
+  const fetchRangeEntries = async () => {
     setLoading(true);
-    setLoaded(true);
     try {
-      const res = await api.get('/api/public/data-entry/non-labour-entries', {
-        params: { month, year },
+      const res = await api.get('/api/public/data-entry/non-labour-entries-range', {
+        params: { from: rangeFrom, to: rangeTo },
       });
       setEntries(res.data || []);
       setCurrentPage(1);
     } catch (err) {
-      setStatus((prev) => ({
-        ...prev,
-        error: "Could not load non-labour entries. The backend may not be running.",
-      }));
+      toast.error('Could not load non-labour entries for this date range. The backend may not be running.');
     } finally {
       setLoading(false);
     }
@@ -191,12 +206,15 @@ const NonLaborTab = () => {
     setEditingId(entry.id);
     setForm({
       workDate: entry.workDate,
+      vesselNo: entry.vesselNo || '',
+      shift: entry.shift || 'D',
       firstSlab: entry.firstSlab != null ? String(entry.firstSlab) : '',
       secondSlab: entry.secondSlab != null ? String(entry.secondSlab) : '',
     });
     setSelectedEmployee({ empNo: entry.empNo, name: entry.empName });
     setSearchQuery('');
     setSearchResults([]);
+    setShiftError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -207,20 +225,22 @@ const NonLaborTab = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setStatus({ success: '', error: '' });
+    setShiftError('');
 
     if (!selectedEmployee) {
-      setStatus({ success: '', error: 'Please select an employee.' });
+      toast.error('Please select an employee.');
       return;
     }
     if (!form.workDate || form.firstSlab === '' || form.secondSlab === '') {
-      setStatus({ success: '', error: 'Work Date, First Slab and Second Slab are required.' });
+      toast.error('Work Date, First Slab and Second Slab are required.');
       return;
     }
 
     const payload = {
       empNo: selectedEmployee.empNo,
       workDate: form.workDate,
+      shift: form.shift,
+      vesselNo: form.vesselNo || null,
       firstSlab: parseFloat(form.firstSlab),
       secondSlab: parseFloat(form.secondSlab),
     };
@@ -228,20 +248,23 @@ const NonLaborTab = () => {
     try {
       if (editingId) {
         await api.put(`/api/non-labour-entries/${editingId}`, payload);
-        setStatus({ success: 'Non-Labour entry updated!', error: '' });
+        toast.success('Non-Labour entry updated!');
         setEditingId(null);
       } else {
         await api.post('/api/non-labour-entries', payload);
-        setStatus({ success: 'Non-Labour entry added successfully!', error: '' });
+        toast.success('Non-Labour entry added successfully!');
       }
       resetForm();
-      if (loaded) fetchEntries();
-      setTimeout(() => setStatus((p) => ({ ...p, success: '' })), 3000);
+      if (rangeFrom && rangeTo) fetchRangeEntries();
     } catch (err) {
-      setStatus({
-        success: '',
-        error: err.response?.data?.error || 'Failed to save non-labour entry.',
-      });
+      const message = err.response?.data?.error || 'Failed to save non-labour entry.';
+      // Shift D/N/DN conflicts are a field-level problem — surface them next
+      // to the Shift dropdown instead of (or in addition to) the toast.
+      if (/day & night|day\/night/i.test(message)) {
+        setShiftError(message);
+      } else {
+        toast.error(message);
+      }
     }
   };
 
@@ -254,37 +277,26 @@ const NonLaborTab = () => {
       confirmText: 'Delete',
       onConfirm: async () => {
         closeConfirm();
-        setStatus({ success: '', error: '' });
         try {
           await api.delete(`/api/non-labour-entries/${id}`);
-          setStatus({ success: 'Non-Labour entry deleted.', error: '' });
-          fetchEntries();
-          setTimeout(() => setStatus((p) => ({ ...p, success: '' })), 3000);
+          toast.success('Non-Labour entry deleted.');
+          if (rangeFrom && rangeTo) fetchRangeEntries();
         } catch (err) {
-          setStatus({
-            success: '',
-            error: err.response?.data?.error || 'Failed to delete non-labour entry.',
-          });
+          toast.error(err.response?.data?.error || 'Failed to delete non-labour entry.');
         }
       },
     });
   };
 
-  const pagedEntries = entries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  // Client-side only — never sent to the export request.
+  const filteredEntries = searchTerm.trim()
+    ? entries.filter((e) => String(e.empNo || '').includes(searchTerm.trim()))
+    : entries;
+
+  const pagedEntries = filteredEntries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   return (
     <div>
-      {status.success && (
-        <div className="bg-green-900/20 border border-green-500 rounded-xl p-4 mb-6 text-green-400 flex items-center gap-3">
-          <CheckCircle size={20} /> {status.success}
-        </div>
-      )}
-      {status.error && (
-        <div className="bg-red-900/20 border border-red-500 rounded-xl p-4 mb-6 text-red-400 flex items-center gap-3">
-          <AlertCircle size={20} /> {status.error}
-        </div>
-      )}
-
       {/* Form */}
       <div className="bg-[#0f172a] p-8 rounded-3xl border border-slate-800 shadow-2xl mb-10">
         <h2 className="text-cyan-400 font-bold mb-6 flex items-center gap-2 uppercase tracking-widest text-sm">
@@ -292,9 +304,24 @@ const NonLaborTab = () => {
         </h2>
         <form onSubmit={handleSubmit} className="space-y-6">
 
+          <div className="md:col-span-2">
+            <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">
+              Vessel No.
+            </label>
+            <input
+              type="text"
+              value={form.vesselNo || ''}
+              onChange={e => setForm(prev => ({ ...prev, vesselNo: e.target.value }))}
+              placeholder="e.g. 25-4419"
+              maxLength={20}
+              className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3
+                         text-white focus:border-cyan-500 outline-none"
+            />
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="relative">
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Employee No. *</label>
+              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Computer No. *</label>
               {selectedEmployee ? (
                 <div className="flex items-center gap-3 bg-[#020617] border border-cyan-500/40 rounded-xl px-4 py-3">
                   <span className="text-cyan-400 font-black text-sm">{selectedEmployee.empNo}</span>
@@ -320,7 +347,7 @@ const NonLaborTab = () => {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onFocus={() => searchResults.length > 0 && setShowResults(true)}
-                      placeholder="Type employee number or name (min. 2 characters)..."
+                      placeholder="Type computer number or name (min. 2 characters)..."
                       className="w-full bg-[#020617] border border-slate-700 rounded-xl pl-11 pr-4 py-3 focus:border-cyan-500 outline-none text-white"
                     />
                   </div>
@@ -353,6 +380,24 @@ const NonLaborTab = () => {
                 style={{ colorScheme: 'dark' }}
                 className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Shift *</label>
+              <select
+                value={form.shift}
+                onChange={(e) => { handleChange('shift', e.target.value); setShiftError(''); }}
+                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
+              >
+                <option value="D">Day</option>
+                <option value="N">Night</option>
+                <option value="DN">Day & Night</option>
+              </select>
+              {shiftError && (
+                <p className="text-[10px] text-red-400 font-semibold mt-1">{shiftError}</p>
+              )}
             </div>
           </div>
 
@@ -404,34 +449,52 @@ const NonLaborTab = () => {
         </form>
       </div>
 
-      {/* Filter row */}
-      <div className="flex flex-wrap items-center gap-3 mb-6">
-        <select
-          value={filterMonth}
-          onChange={(e) => setFilterMonth(Number(e.target.value))}
-          className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-2.5 focus:border-cyan-500 outline-none text-white text-sm"
-        >
-          {MONTH_NAMES.map((m, idx) => (
-            <option key={m} value={idx + 1}>{m}</option>
-          ))}
-        </select>
-        <select
-          value={filterYear}
-          onChange={(e) => setFilterYear(Number(e.target.value))}
-          className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-2.5 focus:border-cyan-500 outline-none text-white text-sm"
-        >
-          {YEAR_OPTIONS.map((y) => (
-            <option key={y} value={y}>{y}</option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={() => fetchEntries()}
-          className="bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-2.5 rounded-full font-semibold text-white text-sm tracking-wide shadow-lg shadow-cyan-500/30 hover:shadow-cyan-500/50 transition-all active:scale-95"
-        >
-          Load
-        </button>
-      </div>
+      {/* Inquire: date range + search + export — drives the records table below */}
+      <InquireBox>
+        <ExportBar
+          label="Export Non-Labour Records"
+          from={rangeFrom}
+          to={rangeTo}
+          onFromChange={setRangeFrom}
+          onToChange={setRangeTo}
+          search={searchTerm}
+          onSearchChange={setSearchTerm}
+          searchPlaceholder="Search computer no..."
+          onExport={async (format, from, to) => {
+            try {
+              const params = {};
+              if (from) params.from = from;
+              if (to) params.to = to;
+              const res = await api.get('/api/public/export/non-labour-entries', { params });
+              const columns = [
+                'Computer No', 'Emp Name', 'Vessel No', 'Work Date', 'Shift',
+                'First Slab', 'Second Slab', 'Entry Date',
+              ];
+              const rows = res.data.map((e) => [
+                String(e.empNo), e.empName || '', e.vesselNo || '—',
+                e.workDate, e.shift || '',
+                e.firstSlab, e.secondSlab, e.enteredDate || '',
+              ]);
+              const subtitle = from || to
+                ? `Entry Date: From ${from || 'start'} To ${to || 'now'}`
+                : 'All Non-Labour Records';
+              const opts = {
+                title: 'Non-Labour Manpower Records',
+                subtitle, columns, rows,
+                filename: `NonLabour_Records_${from || 'all'}`,
+                generatedBy: user?.userId || user?.username || '',
+              };
+              if (format === 'pdf') await exportTablePDF(opts);
+              else exportTableExcel(opts);
+            } catch (e) { console.error(e); }
+          }}
+        />
+        {!rangeFrom && !rangeTo && (
+          <p className="text-[11px] text-amber-400/80 mt-3">
+            Select a From and To date to load records for that range.
+          </p>
+        )}
+      </InquireBox>
 
       {/* Entries table */}
       <div className="bg-[#0f172a] rounded-[2.5rem] border border-slate-800 overflow-hidden shadow-2xl">
@@ -444,25 +507,29 @@ const NonLaborTab = () => {
           <table className="w-full text-left">
             <thead className="bg-slate-800/50 text-cyan-400 text-[10px] font-black uppercase tracking-widest">
               <tr>
-                <th className="px-6 py-4">Emp No</th>
+                <th className="px-6 py-4">Computer No</th>
                 <th className="px-6 py-4">Service No</th>
                 <th className="px-6 py-4">Emp Name</th>
                 <th className="px-6 py-4">Work Date</th>
+                <th className="px-6 py-4">Shift</th>
+                <th className="px-6 py-4">Vessel No</th>
                 <th className="px-6 py-4">First Slab</th>
                 <th className="px-6 py-4">Second Slab</th>
                 <th className="px-6 py-4 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
-              {!loaded ? (
-                <tr><td colSpan="7" className="px-6 py-8 text-center text-slate-500 italic">
-                  Select a month and click "Load".
+              {!rangeFrom || !rangeTo ? (
+                <tr><td colSpan="9" className="px-6 py-8 text-center text-slate-500 italic">
+                  Select a From and To date in the Inquire box above to view records.
                 </td></tr>
               ) : loading ? (
-                <tr><td colSpan="7" className="px-6 py-8 text-center text-slate-500">Loading...</td></tr>
-              ) : entries.length === 0 ? (
-                <tr><td colSpan="7" className="px-6 py-8 text-center text-slate-500 italic">
-                  No non-labour entries recorded for this month.
+                <tr><td colSpan="9" className="px-6 py-8 text-center text-slate-500">Loading...</td></tr>
+              ) : filteredEntries.length === 0 ? (
+                <tr><td colSpan="9" className="px-6 py-8 text-center text-slate-500 italic">
+                  {entries.length === 0
+                    ? 'No non-labour entries recorded for this date range.'
+                    : 'No non-labour entries match your search.'}
                 </td></tr>
               ) : (
                 pagedEntries.map((entry) => (
@@ -471,6 +538,12 @@ const NonLaborTab = () => {
                     <td className="px-6 py-4 text-sm">{entry.serviceToken || '—'}</td>
                     <td className="px-6 py-4 text-sm">{entry.empName || '—'}</td>
                     <td className="px-6 py-4 text-sm">{entry.workDate}</td>
+                    <td className="px-6 py-4 text-sm">
+                      <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${shiftBadgeClass(entry.shift)}`}>
+                        {shiftLabel(entry.shift)}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-sm">{entry.vesselNo || '—'}</td>
                     <td className="px-6 py-4 text-sm">{Number(entry.firstSlab).toFixed(2)}</td>
                     <td className="px-6 py-4 text-sm">{Number(entry.secondSlab).toFixed(2)}</td>
                     <td className="px-6 py-4 text-center">
@@ -500,7 +573,7 @@ const NonLaborTab = () => {
           </table>
           <Pagination
             currentPage={currentPage}
-            totalItems={entries.length}
+            totalItems={filteredEntries.length}
             pageSize={PAGE_SIZE}
             onPageChange={setCurrentPage}
           />
@@ -513,12 +586,12 @@ const NonLaborTab = () => {
 };
 
 const LaborTab = () => {
+  const { user } = useCurrentUser();
   const [vesselNos, setVesselNos] = useState([]);
   const [hatches, setHatches] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [roster, setRoster] = useState([]);
   const [loadingRoster, setLoadingRoster] = useState(false);
-  const [status, setStatus] = useState({ success: '', error: '' });
 
   const [form, setForm] = useState({
     vesselNo: '',
@@ -532,21 +605,21 @@ const LaborTab = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [showResults, setShowResults] = useState(false);
+  const [employeeNotFoundMsg, setEmployeeNotFoundMsg] = useState('');
   const [tokenNo, setTokenNo] = useState('');
   const debounceRef = useRef(null);
 
-  const [monthlyMonth, setMonthlyMonth] = useState(currentMonth);
-  const [monthlyYear, setMonthlyYear] = useState(currentYear);
   const [monthlyRecords, setMonthlyRecords] = useState([]);
   const [loadingMonthly, setLoadingMonthly] = useState(false);
-  const [monthlyLoaded, setMonthlyLoaded] = useState(false);
+  const [monthlySearchTerm, setMonthlySearchTerm] = useState('');
 
   // Temporary filter: the Vessel No/Hatch/Shift selects below default to
-  // today-only data. Switch to 'month' to pick from any vessel entered
-  // earlier in the selected month.
+  // today-only data. Switch to 'month' to pick from any vessel entered in
+  // the shared date range set in the Inquire box below (rangeFrom/rangeTo) —
+  // one date filter drives both this picker and the Monthly View table.
   const [vesselMode, setVesselMode] = useState('today');
-  const [vesselFilterMonth, setVesselFilterMonth] = useState(currentMonth);
-  const [vesselFilterYear, setVesselFilterYear] = useState(currentYear);
+  const [rangeFrom, setRangeFrom] = useState('');
+  const [rangeTo, setRangeTo] = useState('');
   const [monthVesselEntries, setMonthVesselEntries] = useState([]);
   const [dataEntryLocked, setDataEntryLocked] = useState(false);
 
@@ -573,14 +646,31 @@ const LaborTab = () => {
   useEffect(() => {
     if (vesselMode === 'today') {
       fetchVesselNos();
+    } else if (rangeFrom && rangeTo) {
+      fetchRangeVesselEntries();
     } else {
-      fetchMonthVesselEntries();
+      setMonthVesselEntries([]);
     }
     setForm((prev) => ({ ...prev, vesselNo: '', gangHatchNo: '', shift: '' }));
     setHatches([]);
     setShifts([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vesselMode, vesselFilterMonth, vesselFilterYear]);
+  }, [vesselMode, rangeFrom, rangeTo]);
+
+  // Monthly View records table — driven by the same shared date range.
+  useEffect(() => {
+    if (rangeFrom && rangeTo) {
+      fetchRangeMonthlyRecords();
+    } else {
+      setMonthlyRecords([]);
+    }
+    setMonthlyPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeFrom, rangeTo]);
+
+  useEffect(() => {
+    setMonthlyPage(1);
+  }, [monthlySearchTerm]);
 
   useEffect(() => {
     const checkLock = async () => {
@@ -637,6 +727,7 @@ const LaborTab = () => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     if (searchQuery.trim().length < 2) {
       setSearchResults([]);
+      setEmployeeNotFoundMsg('');
       return;
     }
     debounceRef.current = setTimeout(() => {
@@ -656,7 +747,7 @@ const LaborTab = () => {
         const res = await api.get('/api/public/data-entry/employee-search', { params: { q: editEmpSearch.trim() } });
         setEditSearchResults(res.data || []);
       } catch (err) {
-        setStatus((prev) => ({ ...prev, error: 'Employee search failed.' }));
+        toast.error('Employee search failed.');
       }
     }, 300);
     return () => clearTimeout(editDebounceRef.current);
@@ -667,18 +758,18 @@ const LaborTab = () => {
       const res = await api.get('/api/public/data-entry/vessel-nos-today');
       setVesselNos(res.data || []);
     } catch (err) {
-      setStatus((prev) => ({ ...prev, error: 'Failed to load vessel numbers.' }));
+      toast.error('Failed to load vessel numbers.');
     }
   };
 
-  const fetchMonthVesselEntries = async () => {
+  const fetchRangeVesselEntries = async () => {
     try {
-      const res = await api.get('/api/public/data-entry/vessel-entries-month', {
-        params: { month: vesselFilterMonth, year: vesselFilterYear },
+      const res = await api.get('/api/public/data-entry/vessel-entries-range', {
+        params: { from: rangeFrom, to: rangeTo },
       });
       setMonthVesselEntries(res.data || []);
     } catch (err) {
-      setStatus((prev) => ({ ...prev, error: 'Failed to load this month\'s vessel entries.' }));
+      toast.error('Failed to load vessel entries for this date range.');
     }
   };
 
@@ -687,7 +778,7 @@ const LaborTab = () => {
       const res = await api.get('/api/public/data-entry/hatches-today', { params: { vesselNo } });
       setHatches(res.data || []);
     } catch (err) {
-      setStatus((prev) => ({ ...prev, error: 'Failed to load hatches.' }));
+      toast.error('Failed to load hatches.');
     }
   };
 
@@ -696,7 +787,7 @@ const LaborTab = () => {
       const res = await api.get('/api/public/data-entry/shifts-today', { params: { vesselNo, gangHatchNo } });
       setShifts(res.data || []);
     } catch (err) {
-      setStatus((prev) => ({ ...prev, error: 'Failed to load shifts.' }));
+      toast.error('Failed to load shifts.');
     }
   };
 
@@ -714,23 +805,22 @@ const LaborTab = () => {
       });
       setRoster(res.data || []);
     } catch (err) {
-      setStatus((prev) => ({ ...prev, error: 'Failed to load roster.' }));
+      toast.error('Failed to load roster.');
     } finally {
       setLoadingRoster(false);
     }
   };
 
-  const fetchMonthlyRecords = async () => {
+  const fetchRangeMonthlyRecords = async () => {
     setLoadingMonthly(true);
-    setMonthlyLoaded(true);
     try {
-      const res = await api.get('/api/public/data-entry/manpower-entries-month', {
-        params: { month: monthlyMonth, year: monthlyYear },
+      const res = await api.get('/api/public/data-entry/manpower-entries-range', {
+        params: { from: rangeFrom, to: rangeTo },
       });
       setMonthlyRecords(res.data || []);
       setMonthlyPage(1);
     } catch (err) {
-      setStatus((prev) => ({ ...prev, error: 'Failed to load monthly records.' }));
+      toast.error('Failed to load records for this date range.');
     } finally {
       setLoadingMonthly(false);
     }
@@ -739,10 +829,14 @@ const LaborTab = () => {
   const searchEmployees = async (q) => {
     try {
       const res = await api.get('/api/public/data-entry/employee-search', { params: { q } });
-      setSearchResults(res.data || []);
+      const results = res.data || [];
+      setSearchResults(results);
       setShowResults(true);
+      setEmployeeNotFoundMsg(
+        results.length === 0 ? 'This employee does not exist. Please contact the Administrator.' : ''
+      );
     } catch (err) {
-      setStatus((prev) => ({ ...prev, error: 'Employee search failed.' }));
+      toast.error('Employee search failed.');
     }
   };
 
@@ -777,6 +871,7 @@ const LaborTab = () => {
     setSearchQuery('');
     setSearchResults([]);
     setShowResults(false);
+    setEmployeeNotFoundMsg('');
     setTokenNo(emp.serviceToken || '');
   };
 
@@ -789,24 +884,24 @@ const LaborTab = () => {
     setSelectedEmployee(null);
     setSearchQuery('');
     setSearchResults([]);
+    setEmployeeNotFoundMsg('');
     setTokenNo('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setStatus({ success: '', error: '' });
 
     if (dataEntryLocked) {
-      setStatus({ success: '', error: 'Data entry is currently locked for monthly processing.' });
+      toast.error('Data entry is currently locked for monthly processing.');
       return;
     }
 
     if (!form.vesselNo || !form.gangHatchNo || !form.dateWorked || !form.shift) {
-      setStatus({ success: '', error: 'Vessel, Hatch, Date and Shift are all required.' });
+      toast.error('Vessel, Hatch, Date and Shift are all required.');
       return;
     }
     if (!selectedEmployee) {
-      setStatus({ success: '', error: 'Please select an employee.' });
+      toast.error('Please select an employee.');
       return;
     }
 
@@ -822,11 +917,11 @@ const LaborTab = () => {
 
     try {
       await api.post('/api/manpower-entries', payload);
-      setStatus({ success: 'Employee added to roster!', error: '' });
+      toast.success('Employee added to roster!');
       resetEmployeeSearch();
       fetchRoster();
     } catch (err) {
-      setStatus({ success: '', error: err.response?.data?.message || 'Failed to add to roster.' });
+      toast.error(err.response?.data?.message || 'Failed to add to roster.');
     }
   };
 
@@ -839,13 +934,12 @@ const LaborTab = () => {
       confirmText: 'Remove',
       onConfirm: async () => {
         closeConfirm();
-        setStatus({ success: '', error: '' });
         try {
           await api.delete(`/api/manpower-entries/${id}`);
-          setStatus({ success: 'Removed from roster.', error: '' });
+          toast.success('Removed from roster.');
           onSuccess();
         } catch (err) {
-          setStatus({ success: '', error: err.response?.data?.message || 'Failed to remove entry.' });
+          toast.error(err.response?.data?.message || 'Failed to remove entry.');
         }
       },
     });
@@ -871,7 +965,7 @@ const LaborTab = () => {
 
   const handleEditEntry = async (entry) => {
     if (!editEmpNo) {
-      setStatus({ success: '', error: 'Please select an employee.' });
+      toast.error('Please select an employee.');
       return;
     }
     try {
@@ -884,31 +978,25 @@ const LaborTab = () => {
         tokenNo: editTokenNo.trim() || null,
       });
       cancelEditEntry();
-      fetchMonthlyRecords();
-      setStatus({ success: 'Employee updated.', error: '' });
+      if (rangeFrom && rangeTo) fetchRangeMonthlyRecords();
+      toast.success('Employee updated.');
     } catch (err) {
-      setStatus({ success: '', error: err.response?.data?.message || 'Update failed.' });
+      toast.error(err.response?.data?.message || 'Update failed.');
     }
   };
 
-  const pagedMonthlyRecords = monthlyRecords.slice(
+  // Client-side only — never sent to the export request.
+  const filteredMonthlyRecords = monthlySearchTerm.trim()
+    ? monthlyRecords.filter((e) => String(e.empNo || '').includes(monthlySearchTerm.trim()))
+    : monthlyRecords;
+
+  const pagedMonthlyRecords = filteredMonthlyRecords.slice(
     (monthlyPage - 1) * PAGE_SIZE,
     monthlyPage * PAGE_SIZE
   );
 
   return (
     <div>
-      {status.success && (
-        <div className="bg-green-900/20 border border-green-500 rounded-xl p-4 mb-6 text-green-400 flex items-center gap-3">
-          <CheckCircle size={20} /> {status.success}
-        </div>
-      )}
-      {status.error && (
-        <div className="bg-red-900/20 border border-red-500 rounded-xl p-4 mb-6 text-red-400 flex items-center gap-3">
-          <AlertCircle size={20} /> {status.error}
-        </div>
-      )}
-
       {dataEntryLocked && (
         <div className="bg-amber-900/20 border border-amber-500 rounded-xl p-4 mb-6 text-amber-400 flex items-center gap-3 font-semibold">
           <Lock size={20} /> Data Entry is currently locked for monthly processing. Please contact your administrator.
@@ -942,27 +1030,10 @@ const LaborTab = () => {
           >
             This Month
           </button>
-          {vesselMode === 'month' && (
-            <>
-              <select
-                value={vesselFilterMonth}
-                onChange={(e) => setVesselFilterMonth(Number(e.target.value))}
-                className="bg-[#020617] border border-slate-700 rounded-xl px-3 py-2 focus:border-cyan-500 outline-none text-white text-xs"
-              >
-                {MONTH_NAMES.map((m, idx) => (
-                  <option key={m} value={idx + 1}>{m}</option>
-                ))}
-              </select>
-              <select
-                value={vesselFilterYear}
-                onChange={(e) => setVesselFilterYear(Number(e.target.value))}
-                className="bg-[#020617] border border-slate-700 rounded-xl px-3 py-2 focus:border-cyan-500 outline-none text-white text-xs"
-              >
-                {YEAR_OPTIONS.map((y) => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
-              </select>
-            </>
+          {vesselMode === 'month' && (!rangeFrom || !rangeTo) && (
+            <span className="text-[11px] text-amber-400/80">
+              Set a date range in the Inquire box below (under Monthly View) to load vessels.
+            </span>
           )}
         </div>
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -983,7 +1054,9 @@ const LaborTab = () => {
                 <p className="text-[10px] text-amber-400 mt-1">
                   {vesselMode === 'today'
                     ? 'No vessels entered today — add one in Vessel Information first, or switch to "This Month".'
-                    : 'No vessels entered for this month yet.'}
+                    : (!rangeFrom || !rangeTo)
+                      ? 'Set a date range below to load vessels.'
+                      : 'No vessels entered for this date range.'}
                 </p>
               )}
             </div>
@@ -1019,7 +1092,7 @@ const LaborTab = () => {
               />
             </div>
             <div>
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Shift (D/N) *</label>
+              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Shift *</label>
               <select
                 value={form.shift}
                 onChange={(e) => setForm((prev) => ({ ...prev, shift: e.target.value }))}
@@ -1028,7 +1101,7 @@ const LaborTab = () => {
               >
                 <option value="">Select shift</option>
                 {displayedShifts.map((s) => (
-                  <option key={s} value={s}>{s === 'D' ? 'Day' : 'Night'}</option>
+                  <option key={s} value={s}>{shiftLabel(s)}</option>
                 ))}
               </select>
             </div>
@@ -1060,7 +1133,7 @@ const LaborTab = () => {
           </div>
 
           <div className="relative">
-            <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Emp No. / Computer No.</label>
+            <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Computer No.</label>
             {selectedEmployee ? (
               <div className="flex items-center gap-3 bg-[#020617] border border-cyan-500/40 rounded-xl px-4 py-3">
                 <span className="text-cyan-400 font-black text-sm">{selectedEmployee.empNo}</span>
@@ -1086,7 +1159,7 @@ const LaborTab = () => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onFocus={() => searchResults.length > 0 && setShowResults(true)}
-                    placeholder="Type employee number or name (min. 2 characters)..."
+                    placeholder="Type computer number or name (min. 2 characters)..."
                     className="w-full bg-[#020617] border border-slate-700 rounded-xl pl-11 pr-4 py-3 focus:border-cyan-500 outline-none text-white"
                   />
                 </div>
@@ -1106,6 +1179,9 @@ const LaborTab = () => {
                     ))}
                   </div>
                 )}
+                {employeeNotFoundMsg && (
+                  <p className="text-[10px] text-red-400 font-semibold mt-1">{employeeNotFoundMsg}</p>
+                )}
               </div>
             )}
           </div>
@@ -1115,9 +1191,8 @@ const LaborTab = () => {
             <input
               type="text"
               value={tokenNo}
-              onChange={(e) => setTokenNo(e.target.value)}
               placeholder="Auto-filled from employee record"
-              readOnly={!!selectedEmployee}
+              readOnly
               className={`w-full border rounded-xl px-4 py-3 outline-none transition-all ${
                 selectedEmployee
                   ? 'bg-slate-900/50 border-slate-600 cursor-not-allowed text-slate-400'
@@ -1147,7 +1222,7 @@ const LaborTab = () => {
             <thead className="bg-slate-800/50 text-cyan-400 text-[10px] font-black uppercase tracking-widest">
               <tr>
                 <th className="px-6 py-4">#</th>
-                <th className="px-6 py-4">Emp No</th>
+                <th className="px-6 py-4">Computer No</th>
                 <th className="px-6 py-4">Name</th>
                 <th className="px-6 py-4">Token No</th>
                 <th className="px-6 py-4 text-center">Actions</th>
@@ -1194,37 +1269,58 @@ const LaborTab = () => {
         </div>
       </div>
 
+      {/* Inquire: date range + search + export — drives the roster picker's
+          "This Month" mode above and the Monthly View table below */}
+      <InquireBox className="mt-10">
+        <ExportBar
+          label="Export Labour Records"
+          from={rangeFrom}
+          to={rangeTo}
+          onFromChange={setRangeFrom}
+          onToChange={setRangeTo}
+          search={monthlySearchTerm}
+          onSearchChange={setMonthlySearchTerm}
+          searchPlaceholder="Search computer no..."
+          onExport={async (format, from, to) => {
+            try {
+              const params = {};
+              if (from) params.from = from;
+              if (to) params.to = to;
+              const res = await api.get('/api/public/export/manpower-entries', { params });
+              const columns = [
+                'Vessel No', 'Hatch No', 'Date Worked', 'Shift',
+                'Computer No', 'Emp Name', 'Token No', 'Status', 'Entry Date',
+              ];
+              const rows = res.data.map((e) => [
+                e.vesselNo, e.gangHatchNo, e.dateWorked, e.shift,
+                String(e.empNo), e.empName || '', e.tokenNo || '',
+                e.status || '—', e.enteredDate || '',
+              ]);
+              const subtitle = from || to
+                ? `Entry Date: From ${from || 'start'} To ${to || 'now'}`
+                : 'All Labour Manpower Records';
+              const opts = {
+                title: 'Labour Manpower Records',
+                subtitle, columns, rows,
+                filename: `Labour_Manpower_${from || 'all'}`,
+                generatedBy: user?.userId || user?.username || '',
+              };
+              if (format === 'pdf') await exportTablePDF(opts);
+              else exportTableExcel(opts);
+            } catch (e) { console.error(e); }
+          }}
+        />
+        {!rangeFrom && !rangeTo && (
+          <p className="text-[11px] text-amber-400/80 mt-3">
+            Select a From and To date to load records for that range.
+          </p>
+        )}
+      </InquireBox>
+
       {/* Monthly view */}
-      <div className="bg-[#0f172a] rounded-[2.5rem] border border-slate-800 overflow-hidden shadow-2xl mt-10">
-        <div className="p-8 border-b border-slate-800 bg-slate-800/30 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#0f172a] rounded-[2.5rem] border border-slate-800 overflow-hidden shadow-2xl">
+        <div className="p-8 border-b border-slate-800 bg-slate-800/30">
           <h2 className="text-xl font-black text-white uppercase italic tracking-tighter">Monthly View</h2>
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              value={monthlyMonth}
-              onChange={(e) => setMonthlyMonth(Number(e.target.value))}
-              className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-2.5 focus:border-cyan-500 outline-none text-white text-sm"
-            >
-              {MONTH_NAMES.map((m, idx) => (
-                <option key={m} value={idx + 1}>{m}</option>
-              ))}
-            </select>
-            <select
-              value={monthlyYear}
-              onChange={(e) => setMonthlyYear(Number(e.target.value))}
-              className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-2.5 focus:border-cyan-500 outline-none text-white text-sm"
-            >
-              {YEAR_OPTIONS.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={fetchMonthlyRecords}
-              className="bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-2.5 rounded-full font-semibold text-white text-sm tracking-wide shadow-lg shadow-cyan-500/30 hover:shadow-cyan-500/50 transition-all active:scale-95"
-            >
-              Load Monthly Records
-            </button>
-          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left">
@@ -1234,7 +1330,7 @@ const LaborTab = () => {
                 <th className="px-6 py-4">Hatch</th>
                 <th className="px-6 py-4">Date</th>
                 <th className="px-6 py-4">Shift</th>
-                <th className="px-6 py-4">Emp No</th>
+                <th className="px-6 py-4">Computer No</th>
                 <th className="px-6 py-4">Name</th>
                 <th className="px-6 py-4">Token No</th>
                 <th className="px-6 py-4">Pay Office</th>
@@ -1242,20 +1338,22 @@ const LaborTab = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
-              {!monthlyLoaded ? (
+              {!rangeFrom || !rangeTo ? (
                 <tr>
                   <td colSpan="9" className="px-6 py-8 text-center text-slate-500 italic">
-                    Select a month and click "Load Monthly Records".
+                    Select a From and To date in the Inquire box above to view records.
                   </td>
                 </tr>
               ) : loadingMonthly ? (
                 <tr>
                   <td colSpan="9" className="px-6 py-8 text-center text-slate-500">Loading...</td>
                 </tr>
-              ) : monthlyRecords.length === 0 ? (
+              ) : filteredMonthlyRecords.length === 0 ? (
                 <tr>
                   <td colSpan="9" className="px-6 py-8 text-center text-slate-500 italic">
-                    No manpower entries recorded for this month.
+                    {monthlyRecords.length === 0
+                      ? 'No manpower entries recorded for this date range.'
+                      : 'No manpower entries match your search.'}
                   </td>
                 </tr>
               ) : (
@@ -1266,10 +1364,8 @@ const LaborTab = () => {
                       <td className="px-6 py-4 text-sm">{entry.gangHatchNo}</td>
                       <td className="px-6 py-4 text-sm">{entry.dateWorked}</td>
                       <td className="px-6 py-4 text-sm">
-                        <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${
-                          entry.shift === 'D' ? 'bg-blue-500/20 text-blue-400' : 'bg-purple-500/20 text-purple-400'
-                        }`}>
-                          {entry.shift === 'D' ? 'Day' : 'Night'} ({entry.shiftLetter || 'A'})
+                        <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${shiftBadgeClass(entry.shift)}`}>
+                          {shiftLabel(entry.shift)} ({entry.shiftLetter || 'A'})
                         </span>
                       </td>
                       <td className="px-6 py-4 text-sm">{entry.empNo}</td>
@@ -1286,7 +1382,7 @@ const LaborTab = () => {
                             <Edit2 size={16} />
                           </button>
                           <button
-                            onClick={() => handleDelete(entry.id, fetchMonthlyRecords)}
+                            onClick={() => handleDelete(entry.id, fetchRangeMonthlyRecords)}
                             className="p-2 text-red-500 hover:bg-red-500/10 rounded-lg transition-all active:scale-90"
                             title="Delete"
                           >
@@ -1322,6 +1418,7 @@ const LaborTab = () => {
                                       onClick={() => {
                                         setEditEmpNo(emp.empNo);
                                         setEditEmpName(emp.name);
+                                        setEditTokenNo(emp.serviceToken || '');
                                         setEditEmpSearch('');
                                         setEditSearchResults([]);
                                       }}
@@ -1337,9 +1434,9 @@ const LaborTab = () => {
                             <span className="text-xs text-slate-400 font-bold uppercase">Token No:</span>
                             <input
                               value={editTokenNo}
-                              onChange={(e) => setEditTokenNo(e.target.value)}
-                              placeholder="Token No."
-                              className="w-32 bg-[#020617] border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:border-cyan-500 outline-none"
+                              readOnly
+                              placeholder="Auto-filled from employee record"
+                              className="w-32 bg-slate-900/50 border border-slate-600 rounded-lg px-3 py-2 text-slate-400 text-sm cursor-not-allowed outline-none"
                             />
                             <button
                               onClick={() => handleEditEntry(entry)}
@@ -1364,7 +1461,7 @@ const LaborTab = () => {
           </table>
           <Pagination
             currentPage={monthlyPage}
-            totalItems={monthlyRecords.length}
+            totalItems={filteredMonthlyRecords.length}
             pageSize={PAGE_SIZE}
             onPageChange={setMonthlyPage}
           />

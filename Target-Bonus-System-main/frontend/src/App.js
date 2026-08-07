@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
+import { ToastContainer } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
 import Login from './components/Login';
 import HomePage from './components/HomePage';
 import LabourPayment from './components/bonus/LabourPayment';
@@ -77,6 +79,7 @@ function AppShell({ user, setUser, handleLogout, isInitialized }) {
         so the button stays at the bottom-left corner in both themes.
       */}
       <ThemeToggle />
+      <ToastContainer position="top-right" autoClose={4000} theme="dark" />
     </>
   );
 }

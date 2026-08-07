@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
+import { toast } from "react-toastify";
 import api from "../../utils/axiosConfig";
 import useCurrentUser from "../../utils/useCurrentUser";
 import {
-  CheckCircle,
-  AlertCircle,
   Search,
   X,
   Calculator,
@@ -13,6 +12,13 @@ import ConfirmModal from "../layout/ConfirmModal";
 import Pagination from "../layout/Pagination";
 
 const PAGE_SIZE = 10;
+
+// 'D' = Day, 'N' = Night, 'DN' = combined Day & Night shift.
+const shiftLabel = (s) => (s === "D" ? "Day" : s === "N" ? "Night" : "Day & Night");
+const shiftBadgeClass = (s) =>
+  s === "D" ? "bg-blue-500/20 text-blue-400"
+    : s === "N" ? "bg-purple-500/20 text-purple-400"
+      : "bg-teal-500/20 text-teal-400";
 
 const MONTH_NAMES = [
   "January",
@@ -32,12 +38,7 @@ const MONTH_NAMES = [
 const now = new Date();
 const currentMonth = now.getMonth() + 1;
 const currentYear = now.getFullYear();
-const YEAR_OPTIONS = [
-  currentYear - 2,
-  currentYear - 1,
-  currentYear,
-  currentYear + 1,
-];
+const YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 2 + i);
 
 const getMonthName = (m) => MONTH_NAMES[m - 1];
 
@@ -60,7 +61,6 @@ const LabourPayment = () => {
   const [shifts, setShifts] = useState([]);
   const [loadingShifts, setLoadingShifts] = useState(true);
   const [calculating, setCalculating] = useState(false);
-  const [status, setStatus] = useState({ success: "", error: "" });
 
   const [savedResults, setSavedResults] = useState([]);
   const [alreadyProcessed, setAlreadyProcessed] = useState(false);
@@ -124,7 +124,6 @@ const LabourPayment = () => {
 
   const fetchShifts = async (overrides = {}) => {
     setLoadingShifts(true);
-    setStatus({ success: "", error: "" });
     try {
       const params = {
         month,
@@ -140,10 +139,7 @@ const LabourPayment = () => {
       setShifts(res.data || []);
       setCurrentPage(1);
     } catch (err) {
-      setStatus({
-        success: "",
-        error: "Could not load shift records. The backend may not be running.",
-      });
+      toast.error("Could not load shift records. The backend may not be running.");
     } finally {
       setLoadingShifts(false);
     }
@@ -196,14 +192,10 @@ const LabourPayment = () => {
 
   const handleCalculate = async () => {
     if (alreadyProcessed) {
-      setStatus({
-        success: "",
-        error: processedInfo + " — Use Reset to recalculate.",
-      });
+      toast.error(processedInfo + " — Use Reset to recalculate.");
       return;
     }
     setCalculating(true);
-    setStatus({ success: "", error: "" });
     try {
       const res = await api.post(
         "/api/labour-bonus/calculate-and-save",
@@ -213,17 +205,14 @@ const LabourPayment = () => {
       setSavedResults(res.data || []);
       setAlreadyProcessed(true);
       setProcessedInfo(`Calculated on ${new Date().toLocaleString()}`);
-      setStatus({
-        success: `Monthly bonus calculated and saved for ${
-          (res.data || []).length
-        } employee(s).`,
-        error: "",
-      });
+      toast.success(
+        `Monthly bonus calculated and saved for ${(res.data || []).length} employee(s).`
+      );
       fetchShifts();
     } catch (err) {
       const msg =
         err.response?.data?.error || "Failed to calculate monthly bonus.";
-      setStatus({ success: "", error: msg });
+      toast.error(msg);
     } finally {
       setCalculating(false);
     }
@@ -250,17 +239,6 @@ const LabourPayment = () => {
             Monthly labour bonus calculation from Data Entry records.
           </p>
         </header>
-
-        {status.success && (
-          <div className="bg-green-900/20 border border-green-500 rounded-xl p-4 mb-6 text-green-400 flex items-center gap-3">
-            <CheckCircle size={20} /> {status.success}
-          </div>
-        )}
-        {status.error && (
-          <div className="bg-red-900/20 border border-red-500 rounded-xl p-4 mb-6 text-red-400 flex items-center gap-3">
-            <AlertCircle size={20} /> {status.error}
-          </div>
-        )}
 
         {/* Filter bar */}
         <div className="bg-[#0f172a] p-8 rounded-3xl border border-slate-800 shadow-2xl mb-10">
@@ -302,7 +280,7 @@ const LabourPayment = () => {
             </div>
             <div className="relative">
               <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">
-                Emp No.
+                Computer No.
               </label>
               {empNoFilter ? (
                 <div className="flex items-center gap-2 bg-[#020617] border border-cyan-500/40 rounded-xl px-4 py-3">
@@ -333,7 +311,7 @@ const LabourPayment = () => {
                     onFocus={() =>
                       empSearchResults.length > 0 && setShowEmpResults(true)
                     }
-                    placeholder="Search emp no / name..."
+                    placeholder="Search computer no / name..."
                     className="w-full bg-[#020617] border border-slate-700 rounded-xl pl-11 pr-4 py-3 focus:border-cyan-500 outline-none text-white"
                   />
                   {showEmpResults && empSearchResults.length > 0 && (
@@ -417,7 +395,7 @@ const LabourPayment = () => {
             <table className="w-full text-left">
               <thead className="bg-slate-800/50 text-cyan-400 text-[10px] font-black uppercase tracking-widest">
                 <tr>
-                  <th className="px-6 py-4">Emp No</th>
+                  <th className="px-6 py-4">Computer No</th>
                   <th className="px-6 py-4">Name</th>
                   <th className="px-6 py-4">Pay Office</th>
                   <th className="px-6 py-4">Vessel Key</th>
@@ -474,13 +452,9 @@ const LabourPayment = () => {
                       <td className="px-6 py-4 text-sm">{s.dateWorked}</td>
                       <td className="px-6 py-4 text-sm">
                         <span
-                          className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${
-                            s.shift === "D"
-                              ? "bg-blue-500/20 text-blue-400"
-                              : "bg-purple-500/20 text-purple-400"
-                          }`}
+                          className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${shiftBadgeClass(s.shift)}`}
                         >
-                          {s.shift === "D" ? "Day" : "Night"}
+                          {shiftLabel(s.shift)}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-sm">
@@ -563,16 +537,10 @@ const LabourPayment = () => {
                         setAlreadyProcessed(false);
                         setSavedResults([]);
                         setProcessedInfo("");
-                        setStatus({
-                          success: "Reset complete. You can now recalculate.",
-                          error: "",
-                        });
+                        toast.success("Reset complete. You can now recalculate.");
                         fetchShifts();
                       } catch (err) {
-                        setStatus({
-                          success: "",
-                          error: err.response?.data?.error || "Reset failed.",
-                        });
+                        toast.error(err.response?.data?.error || "Reset failed.");
                       }
                     },
                   })

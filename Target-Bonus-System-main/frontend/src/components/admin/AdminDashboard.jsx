@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
 import {
   Ship, Coins, UserCheck, Users, Lock, Unlock, MessageSquare,
@@ -15,15 +16,21 @@ const CYAN = '#22d3ee';
 const PURPLE = '#a78bfa';
 const PAGE_SIZE = 10;
 
-const StatCard = ({ icon: Icon, label, value }) => (
-  <div className="bg-[#0f172a] border border-slate-800 rounded-3xl p-6 flex items-center gap-4 shadow-xl">
-    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-purple-600 flex items-center justify-center shrink-0 shadow-lg shadow-cyan-900/30">
-      <Icon size={22} className="text-white" />
+const StatCard = ({ icon: Icon, label, value, title, tip }) => (
+  <div
+    className="bg-[#0f172a] border border-slate-800 rounded-3xl p-6 flex flex-col gap-3 shadow-xl"
+    title={title}
+  >
+    <div className="flex items-center gap-4">
+      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-purple-600 flex items-center justify-center shrink-0 shadow-lg shadow-cyan-900/30">
+        <Icon size={22} className="text-white" />
+      </div>
+      <div>
+        <p className="text-[10px] font-black uppercase text-slate-500 tracking-widest">{label}</p>
+        <p className="text-2xl font-black text-white">{value}</p>
+      </div>
     </div>
-    <div>
-      <p className="text-[10px] font-black uppercase text-slate-500 tracking-widest">{label}</p>
-      <p className="text-2xl font-black text-white">{value}</p>
-    </div>
+    {tip && <p className="text-xs text-slate-500 italic">{tip}</p>}
   </div>
 );
 
@@ -48,7 +55,6 @@ const AdminDashboard = () => {
   const [expandedId, setExpandedId] = useState(null);
   const [resolvingId, setResolvingId] = useState(null);
   const [resolverNote, setResolverNote] = useState('');
-  const [error, setError] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', onConfirm: null,
@@ -70,7 +76,7 @@ const AdminDashboard = () => {
 
   const fetchStats = async () => {
     try { const res = await api.get('/api/admin/dashboard/stats'); setStats(res.data); }
-    catch { setError('Failed to load dashboard stats.'); }
+    catch { toast.error('Failed to load dashboard stats.'); }
   };
 
   const fetchCharts = async () => {
@@ -82,7 +88,7 @@ const AdminDashboard = () => {
       setMonthly(m.data || []);
       setDaily(d.data || []);
     } catch {
-      setError('Failed to load dashboard charts.');
+      toast.error('Failed to load dashboard charts.');
     }
   };
 
@@ -93,7 +99,7 @@ const AdminDashboard = () => {
 
   const fetchInquiries = async () => {
     try { const res = await api.get('/api/admin/dashboard/inquiries'); setInquiries(res.data || []); setCurrentPage(1); }
-    catch { setError('Failed to load inquiries.'); }
+    catch { toast.error('Failed to load inquiries.'); }
   };
 
   const toggleLock = () => {
@@ -112,7 +118,7 @@ const AdminDashboard = () => {
           const res = await api.put('/api/system-settings/data-entry-lock', { locked: next });
           setLocked(res.data?.locked === true);
         } catch {
-          setError('Failed to update data entry lock.');
+          toast.error('Failed to update data entry lock.');
         } finally {
           setLockLoading(false);
         }
@@ -128,7 +134,7 @@ const AdminDashboard = () => {
       fetchInquiries();
       fetchStats();
     } catch {
-      setError('Failed to resolve inquiry.');
+      toast.error('Failed to resolve inquiry.');
     }
   };
 
@@ -145,16 +151,36 @@ const AdminDashboard = () => {
           <p className="text-slate-500">System overview, activity trends and operational controls.</p>
         </header>
 
-        {error && (
-          <div className="bg-red-900/20 border border-red-500 rounded-xl p-4 mb-6 text-red-400 text-sm">{error}</div>
-        )}
-
         {/* Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
-          <StatCard icon={Ship} label="Today's Vessel Entries" value={stats?.todayVesselEntries ?? '—'} />
-          <StatCard icon={Coins} label="Total Bonus Paid (Rs.)" value={stats ? Number(stats.totalBonusPaid).toLocaleString() : '—'} />
-          <StatCard icon={UserCheck} label="Bonus Paid Employees" value={stats?.totalBonusPaidEmployees ?? '—'} />
-          <StatCard icon={Users} label="Total Employees" value={stats?.totalEmployees ?? '—'} />
+          <StatCard
+            icon={Ship}
+            label="Today's Vessel Entries"
+            value={stats?.todayVesselEntries ?? '—'}
+            title="Number of vessel records entered into the system today"
+            tip="Vessel entries recorded today (by entry date)"
+          />
+          <StatCard
+            icon={Coins}
+            label="Total Bonus Paid (Rs.)"
+            value={stats ? Number(stats.totalBonusPaid).toLocaleString() : '—'}
+            title="Combined total of all Labour and Non-Labour bonus payments calculated so far"
+            tip="Sum of all Labour + Non-Labour bonus payments (Rs.)"
+          />
+          <StatCard
+            icon={UserCheck}
+            label="Bonus Paid Employees"
+            value={stats?.totalBonusPaidEmployees ?? '—'}
+            title="Total unique employees who have received at least one bonus payment"
+            tip="Distinct employees across Labour and Non-Labour payments"
+          />
+          <StatCard
+            icon={Users}
+            label="Total Employees"
+            value={stats?.totalEmployees ?? '—'}
+            title="Total number of employees registered in the Employee Master File"
+            tip="All employees in the system"
+          />
         </div>
 
         {/* Charts */}

@@ -11,6 +11,7 @@ import com.targetbonus.payload.response.VesselEntryResponse;
 import com.targetbonus.repository.EmployeeCategoryRepository;
 import com.targetbonus.repository.EmployeeRepository;
 import com.targetbonus.repository.ManpowerEntryRepository;
+import com.targetbonus.repository.NonLabourEntryRepository;
 import com.targetbonus.repository.VesselEntryRepository;
 import com.targetbonus.service.NonLabourEntryService;
 import com.targetbonus.service.VesselEntryService;
@@ -19,6 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -47,6 +49,9 @@ public class PublicDataEntryController {
 
     @Autowired
     private NonLabourEntryService nonLabourEntryService;
+
+    @Autowired
+    private NonLabourEntryRepository nonLabourEntryRepository;
 
     @Autowired
     private VesselEntryRepository vesselEntryRepository;
@@ -98,13 +103,46 @@ public class PublicDataEntryController {
         return ResponseEntity.ok(results);
     }
 
+    /**
+     * GET /api/public/data-entry/vessel-entries-range?from=2025-12-01&to=2025-12-31
+     * Same shape as vessel-entries-month, filtered by created_at (entry date)
+     * over an explicit date range instead of a calendar month.
+     */
+    @GetMapping("/vessel-entries-range")
+    public ResponseEntity<List<VesselEntryResponse>> getVesselEntriesForRange(
+            @RequestParam String from, @RequestParam String to) {
+        LocalDateTime fromDt = LocalDate.parse(from).atStartOfDay();
+        LocalDateTime toDt = LocalDate.parse(to).atTime(23, 59, 59);
+        List<VesselEntryResponse> results = vesselEntryRepository
+            .findByCreatedAtBetweenOrderByCreatedAtAsc(fromDt, toDt).stream()
+            .map(VesselEntryResponse::fromEntity)
+            .collect(Collectors.toList());
+        return ResponseEntity.ok(results);
+    }
+
     @GetMapping("/manpower-entries-month")
     public ResponseEntity<List<Map<String, Object>>> getManpowerForMonth(
             @RequestParam int month, @RequestParam int year) {
-        List<ManpowerEntry> entries =
-            manpowerEntryRepository.findByMonthAndYear(month, year);
+        return ResponseEntity.ok(toManpowerRows(manpowerEntryRepository.findByMonthAndYear(month, year)));
+    }
 
-        List<Map<String, Object>> results = entries.stream().map(m -> {
+    /**
+     * GET /api/public/data-entry/manpower-entries-range?from=2025-12-01&to=2025-12-31
+     * Same shape as manpower-entries-month, filtered by created_at (entry date)
+     * over an explicit date range instead of a calendar month.
+     */
+    @GetMapping("/manpower-entries-range")
+    public ResponseEntity<List<Map<String, Object>>> getManpowerForRange(
+            @RequestParam String from, @RequestParam String to) {
+        LocalDateTime fromDt = LocalDate.parse(from).atStartOfDay();
+        LocalDateTime toDt = LocalDate.parse(to).atTime(23, 59, 59);
+        List<ManpowerEntry> entries =
+            manpowerEntryRepository.findByCreatedAtBetweenOrderByCreatedAtAsc(fromDt, toDt);
+        return ResponseEntity.ok(toManpowerRows(entries));
+    }
+
+    private List<Map<String, Object>> toManpowerRows(List<ManpowerEntry> entries) {
+        return entries.stream().map(m -> {
             Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("id", m.getId());
             row.put("vesselNo", m.getVesselNo());
@@ -129,7 +167,6 @@ public class PublicDataEntryController {
             });
             return row;
         }).collect(Collectors.toList());
-        return ResponseEntity.ok(results);
     }
 
     @GetMapping("/non-labour-entries")
@@ -137,16 +174,36 @@ public class PublicDataEntryController {
             @RequestParam int month,
             @RequestParam int year) {
         try {
-            List<NonLabourEntry> entries =
-                nonLabourEntryService.getByMonthAndYear(month, year);
-            List<NonLabourEntryResponse> result = entries.stream().map(e -> {
-                Employee emp = employeeRepository.findById(e.getEmpNo()).orElse(null);
-                return NonLabourEntryResponse.fromEntry(e, emp);
-            }).collect(Collectors.toList());
-            return ResponseEntity.ok(result);
+            return ResponseEntity.ok(toNonLabourRows(nonLabourEntryService.getByMonthAndYear(month, year)));
         } catch (Exception ex) {
             return ResponseEntity.ok(List.of());
         }
+    }
+
+    /**
+     * GET /api/public/data-entry/non-labour-entries-range?from=2025-12-01&to=2025-12-31
+     * Same shape as non-labour-entries, filtered by created_at (entry date)
+     * over an explicit date range instead of a calendar month.
+     */
+    @GetMapping("/non-labour-entries-range")
+    public ResponseEntity<List<NonLabourEntryResponse>> getNonLabourEntriesForRange(
+            @RequestParam String from, @RequestParam String to) {
+        try {
+            LocalDateTime fromDt = LocalDate.parse(from).atStartOfDay();
+            LocalDateTime toDt = LocalDate.parse(to).atTime(23, 59, 59);
+            List<NonLabourEntry> entries =
+                nonLabourEntryRepository.findByCreatedAtBetweenOrderByCreatedAtAsc(fromDt, toDt);
+            return ResponseEntity.ok(toNonLabourRows(entries));
+        } catch (Exception ex) {
+            return ResponseEntity.ok(List.of());
+        }
+    }
+
+    private List<NonLabourEntryResponse> toNonLabourRows(List<NonLabourEntry> entries) {
+        return entries.stream().map(e -> {
+            Employee emp = employeeRepository.findById(e.getEmpNo()).orElse(null);
+            return NonLabourEntryResponse.fromEntry(e, emp);
+        }).collect(Collectors.toList());
     }
 
     /**

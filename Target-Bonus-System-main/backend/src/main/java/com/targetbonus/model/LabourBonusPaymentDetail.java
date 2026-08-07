@@ -25,7 +25,7 @@ public class LabourBonusPaymentDetail {
     @Column(name = "date_worked")
     private LocalDate dateWorked;
 
-    @Column(name = "shift", length = 1)
+    @Column(name = "shift", length = 2)
     private String shift;
 
     @Column(name = "cargo_code")

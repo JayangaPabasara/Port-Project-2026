@@ -25,7 +25,7 @@ public class ManpowerEntry {
     @Column(name = "date_worked", nullable = false)
     private LocalDate dateWorked;
 
-    @Column(name = "shift", length = 1, nullable = false)
+    @Column(name = "shift", length = 2, nullable = false)
     private String shift;
 
     @Column(name = "shift_letter", length = 1)

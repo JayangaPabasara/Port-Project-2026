@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -57,4 +58,13 @@ public interface VesselEntryRepository extends JpaRepository<VesselEntry, Long> 
     // so the form can auto-fill it when the same vessel is entered again.
     Optional<VesselEntry> findTopByVesselNoAndVesselNameIsNotNullOrderByDateWorkedDesc(
         String vesselNo);
+
+    // ── Export queries ───────────────────────────────────────────────────
+    List<VesselEntry> findByCreatedAtBetweenOrderByCreatedAtAsc(
+        LocalDateTime from, LocalDateTime to);
+
+    List<VesselEntry> findAllByOrderByCreatedAtAsc();
+
+    @Query("SELECT COUNT(v) FROM VesselEntry v WHERE DATE(v.createdAt) = :date")
+    long countByCreatedAtDate(@Param("date") LocalDate date);
 }

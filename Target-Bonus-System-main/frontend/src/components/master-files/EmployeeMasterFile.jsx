@@ -1,14 +1,17 @@
 import React, { useState, useEffect } from 'react';
+import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
 import useCurrentUser from '../../utils/useCurrentUser';
 import { Plus, Edit2, Trash2, PlusCircle } from 'lucide-react';
 import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
+import ExportBar from '../layout/ExportBar';
+import { exportTablePDF, exportTableExcel } from '../../utils/exportUtils';
 
 const PAGE_SIZE = 10;
 
 const EmployeeMasterFile = () => {
-  const { isAdmin } = useCurrentUser();
+  const { isAdmin, user } = useCurrentUser();
   const [employees, setEmployees] = useState([]);
   const [categories, setCategories] = useState([]);
   const [payOffices, setPayOffices] = useState([]);
@@ -16,8 +19,6 @@ const EmployeeMasterFile = () => {
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({ empNo: '', name: '', empCategory: '', serviceToken: '', payOffice: '' });
   const [empNoError, setEmpNoError] = useState('');
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
   const [showAddOffice, setShowAddOffice] = useState(false);
   const [newOffice, setNewOffice] = useState('');
   const [officeError, setOfficeError] = useState('');
@@ -44,7 +45,7 @@ const EmployeeMasterFile = () => {
       setEmployees(res.data);
       setCurrentPage(1);
     } catch (err) {
-      setError('Failed to load employees. Please refresh the page.');
+      toast.error('Failed to load employees. Please refresh the page.');
       console.error('Failed to load employees:', err);
     } finally {
       setLoading(false);
@@ -76,16 +77,16 @@ const EmployeeMasterFile = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(''); setSuccess(''); setEmpNoError('');
-    if (!isAdmin()) { setError('Unauthorised'); return; }
+    setEmpNoError('');
+    if (!isAdmin()) { toast.error('Unauthorised'); return; }
 
     const empNoTrimmed = formData.empNo.toString().trim();
     if (!empNoTrimmed) {
-      setEmpNoError('Emp. No is required.');
+      setEmpNoError('Computer No is required.');
       return;
     }
     if (!/^\d+$/.test(empNoTrimmed)) {
-      setEmpNoError('Emp. No must be numeric.');
+      setEmpNoError('Computer No must be numeric.');
       return;
     }
 
@@ -100,15 +101,14 @@ const EmployeeMasterFile = () => {
       // Write operations use the protected endpoint — correct
       if (editingId) {
         await api.put(`/api/employees/${editingId}`, payload);
-        setSuccess('Employee updated successfully!');
+        toast.success('Employee updated successfully!');
       } else {
         await api.post('/api/employees', payload);
-        setSuccess('Employee added successfully!');
+        toast.success('Employee added successfully!');
       }
       resetForm(); fetchEmployees();
-      setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save record.');
+      toast.error(err.response?.data?.message || 'Failed to save record.');
     }
   };
 
@@ -136,10 +136,10 @@ const EmployeeMasterFile = () => {
         closeConfirm();
         try {
           await api.delete(`/api/employees/${empNo}`);
-          setSuccess('Deleted!');
+          toast.success('Deleted!');
           fetchEmployees();
         } catch (err) {
-          setError(err.response?.data?.message || 'Failed to delete');
+          toast.error(err.response?.data?.message || 'Failed to delete');
         }
       },
     });
@@ -186,17 +186,6 @@ const EmployeeMasterFile = () => {
           <p className="text-slate-500 font-medium">Register and manage labour and non-labour employees.</p>
         </header>
 
-        {success && (
-          <div className="mb-6 p-4 bg-green-500/10 border border-green-500/30 text-green-400 rounded-xl font-semibold">
-            {success}
-          </div>
-        )}
-        {error && (
-          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl font-semibold">
-            {error}
-          </div>
-        )}
-
         {isAdmin() && (
           <section className="bg-[#0f172a] rounded-3xl p-8 mb-10 border border-slate-800 shadow-2xl">
             <h2 className="text-xl font-bold mb-6 text-cyan-400 flex items-center gap-2 uppercase tracking-widest text-sm">
@@ -204,7 +193,7 @@ const EmployeeMasterFile = () => {
             </h2>
             <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="space-y-2">
-                <label className="text-[10px] uppercase font-black tracking-widest text-slate-500">Emp. No</label>
+                <label className="text-[10px] uppercase font-black tracking-widest text-slate-500">Computer No</label>
                 <input
                   type="number"
                   required
@@ -327,11 +316,43 @@ const EmployeeMasterFile = () => {
           </section>
         )}
 
+        <div className="flex justify-end mb-4">
+          <ExportBar
+            label="Export Employees"
+            onExport={async (format, from, to) => {
+              try {
+                const params = {};
+                if (from) params.from = from;
+                if (to) params.to = to;
+                const res = await api.get('/api/public/export/employees', { params });
+                const rows = res.data.map((e) => [
+                  String(e.empNo), e.name || '', String(e.empCategory || ''),
+                  e.serviceToken || '', e.payOffice || '',
+                ]);
+                const columns = ['Computer No', 'Name', 'Category', 'Service Token', 'Pay Office'];
+                const subtitle = from || to
+                  ? `From ${from || 'beginning'} To ${to || 'now'}`
+                  : 'All Records';
+                const opts = {
+                  title: 'Employee Master File',
+                  subtitle,
+                  columns, rows,
+                  orientation: 'portrait',
+                  filename: `Employee_Master_File_${from || 'all'}_${to || 'records'}`,
+                  generatedBy: user?.userId || user?.username || '',
+                };
+                if (format === 'pdf') await exportTablePDF(opts);
+                else exportTableExcel(opts);
+              } catch (e) { console.error(e); }
+            }}
+          />
+        </div>
+
         <div className="bg-[#0f172a] rounded-3xl border border-slate-800 overflow-hidden shadow-2xl">
           <table className="w-full text-left">
             <thead className="bg-slate-800/50 text-cyan-400 text-[10px] uppercase font-black tracking-widest">
               <tr>
-                <th className="px-6 py-4">Emp. No</th>
+                <th className="px-6 py-4">Computer No</th>
                 <th className="px-6 py-4">Name</th>
                 <th className="px-6 py-4">Category</th>
                 <th className="px-6 py-4">Service/Token</th>

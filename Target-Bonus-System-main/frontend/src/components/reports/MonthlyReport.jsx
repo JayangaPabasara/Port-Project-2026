@@ -133,7 +133,7 @@ const MonthlyReport = () => {
 
     autoTable(doc, {
       startY: 43,
-      head: [['EMPNO', 'SERVICENO', 'AMOUNT', 'NAME']],
+      head: [['COMPUTER NO', 'SERVICENO', 'AMOUNT', 'NAME']],
       body: [
         ...rows.map(r => [
           String(r.empNo),
@@ -198,8 +198,19 @@ const MonthlyReport = () => {
       tableWidth: 'auto',
     });
 
+    // Page numbers — total page count is only known once autoTable has
+    // finished paginating, so stamp "Page X of Y" on every page afterward.
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(0, 0, 0);
+      doc.text(`Page ${i} of ${totalPages}`, pw / 2, ph - 11, { align: 'center' });
+    }
+
     const fname =
-      `Labour_Report_${MONTHS[month - 1]}_${year}` +
+      `Labour and Non-Labour_Report_${MONTHS[month - 1]}_${year}` +
       `${payOffice !== 'ALL' ? '_' + payOffice : ''}.pdf`;
     doc.save(fname);
   };
@@ -215,7 +226,7 @@ const MonthlyReport = () => {
       ['Sri Lanka Ports Authority', '', '', `Printed Date: ${printedDate()}`],
       [reportTitle()],
       [],
-      ['EMPNO', 'SERVICENO', 'AMOUNT', 'NAME'],
+      ['COMPUTER NO', 'SERVICENO', 'AMOUNT', 'NAME'],
       ...rows.map(r => [r.empNo, r.serviceNo || '', Number(r.amount).toFixed(2), r.name || '']),
       ['', '', total.toFixed(2), 'TOTAL'],
       [],
@@ -317,7 +328,7 @@ const MonthlyReport = () => {
                 onChange={e => { setYear(Number(e.target.value)); setRows([]); }}
                 className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
               >
-                {Array.from({ length: 5 }, (_, i) => now.getFullYear() - 2 + i).map(y => (
+                {Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 2 + i).map(y => (
                   <option key={y} value={y}>{y}</option>
                 ))}
               </select>
@@ -380,7 +391,7 @@ const MonthlyReport = () => {
               <table className="w-full text-left">
                 <thead className="bg-slate-800/40 border-b border-slate-700">
                   <tr>
-                    {['EMPNO', 'SERVICE NO', 'AMOUNT', 'NAME'].map(h => (
+                    {['COMPUTER NO', 'SERVICE NO', 'AMOUNT', 'NAME'].map(h => (
                       <th
                         key={h}
                         className="px-6 py-3 text-[10px] font-black uppercase tracking-widest text-cyan-400"

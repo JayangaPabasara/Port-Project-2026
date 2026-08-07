@@ -13,6 +13,8 @@ public class NonLabourEntryResponse {
     private String empName;
     private String serviceToken;
     private LocalDate workDate;
+    private String shift;
+    private String vesselNo;
     private BigDecimal firstSlab;
     private BigDecimal secondSlab;
     private BigDecimal bonusAmount;
@@ -25,6 +27,8 @@ public class NonLabourEntryResponse {
         r.setEmpName(emp != null ? emp.getName() : "");
         r.setServiceToken(emp != null ? emp.getServiceToken() : "");
         r.setWorkDate(e.getWorkDate());
+        r.setShift(e.getShift());
+        r.setVesselNo(e.getVesselNo());
         r.setFirstSlab(e.getFirstSlab());
         r.setSecondSlab(e.getSecondSlab());
         r.setBonusAmount(e.getBonusAmount());
@@ -46,6 +50,12 @@ public class NonLabourEntryResponse {
 
     public LocalDate getWorkDate() { return workDate; }
     public void setWorkDate(LocalDate workDate) { this.workDate = workDate; }
+
+    public String getShift() { return shift; }
+    public void setShift(String shift) { this.shift = shift; }
+
+    public String getVesselNo() { return vesselNo; }
+    public void setVesselNo(String vesselNo) { this.vesselNo = vesselNo; }
 
     public BigDecimal getFirstSlab() { return firstSlab; }
     public void setFirstSlab(BigDecimal firstSlab) { this.firstSlab = firstSlab; }

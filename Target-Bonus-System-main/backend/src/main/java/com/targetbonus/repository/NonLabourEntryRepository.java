@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Repository
@@ -20,9 +21,10 @@ public interface NonLabourEntryRepository extends JpaRepository<NonLabourEntry, 
     List<NonLabourEntry> findByMonthAndYear(
         @Param("month") int month, @Param("year") int year);
 
-    boolean existsByEmpNoAndWorkDate(Integer empNo, LocalDate workDate);
+    // ── D/N/DN mutual-exclusion + exact-duplicate checks (see NonLabourEntryService) ──
+    List<NonLabourEntry> findByEmpNoAndWorkDate(Integer empNo, LocalDate workDate);
 
-    boolean existsByEmpNoAndWorkDateAndIdNot(Integer empNo, LocalDate workDate, Long id);
+    List<NonLabourEntry> findByEmpNoAndWorkDateAndIdNot(Integer empNo, LocalDate workDate, Long id);
 
     @Query("SELECT n FROM NonLabourEntry n WHERE MONTH(n.createdAt) = :month " +
            "AND YEAR(n.createdAt) = :year AND n.processedFlag IS NULL " +
@@ -39,4 +41,10 @@ public interface NonLabourEntryRepository extends JpaRepository<NonLabourEntry, 
     // Used to un-mark entries when resetting a month's calculation
     List<NonLabourEntry> findByEmpNoAndProcessedMonthAndProcessedYear(
         Integer empNo, Integer processedMonth, Integer processedYear);
+
+    // ── Export queries ───────────────────────────────────────────────────
+    List<NonLabourEntry> findByCreatedAtBetweenOrderByCreatedAtAsc(
+        LocalDateTime from, LocalDateTime to);
+
+    List<NonLabourEntry> findAllByOrderByCreatedAtAsc();
 }

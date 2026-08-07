@@ -31,7 +31,7 @@ public class NonLabourEntryController {
         try {
             String createdBy = SecurityContextHolder.getContext().getAuthentication().getName();
             NonLabourEntry saved = nonLabourEntryService.create(
-                req.getEmpNo(), req.getWorkDate(),
+                req.getEmpNo(), req.getWorkDate(), req.getShift(), req.getVesselNo(),
                 req.getFirstSlab(), req.getSecondSlab(), createdBy);
             Employee emp = employeeRepository.findById(saved.getEmpNo()).orElse(null);
             return ResponseEntity.ok(NonLabourEntryResponse.fromEntry(saved, emp));
@@ -45,7 +45,8 @@ public class NonLabourEntryController {
     public ResponseEntity<?> update(@PathVariable Long id, @RequestBody NonLabourEntryRequest req) {
         try {
             NonLabourEntry saved = nonLabourEntryService.update(
-                id, req.getEmpNo(), req.getWorkDate(), req.getFirstSlab(), req.getSecondSlab());
+                id, req.getEmpNo(), req.getWorkDate(), req.getShift(),
+                req.getFirstSlab(), req.getSecondSlab());
             Employee emp = employeeRepository.findById(saved.getEmpNo()).orElse(null);
             return ResponseEntity.ok(NonLabourEntryResponse.fromEntry(saved, emp));
         } catch (IllegalArgumentException e) {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
 import useCurrentUser from '../../utils/useCurrentUser';
 import { Plus, Edit2, Trash2 } from 'lucide-react';
@@ -13,8 +14,6 @@ const EmployeeCategoryFile = () => {
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({ empCat: '', designation: '' });
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', onConfirm: null,
@@ -39,7 +38,7 @@ const EmployeeCategoryFile = () => {
       setCurrentPage(1);
     } catch (err) {
       // Show error in UI — do NOT rely on axios interceptor to silently handle this
-      setError('Failed to load categories. Please refresh the page.');
+      toast.error('Failed to load categories. Please refresh the page.');
       console.error('Failed to load employee categories:', err);
     } finally {
       setLoading(false);
@@ -53,8 +52,7 @@ const EmployeeCategoryFile = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(''); setSuccess('');
-    if (!isAdmin()) { setError('Unauthorised'); return; }
+    if (!isAdmin()) { toast.error('Unauthorised'); return; }
     try {
       const payload = {
         empCat: parseInt(formData.empCat, 10),
@@ -63,15 +61,14 @@ const EmployeeCategoryFile = () => {
       if (editingId) {
         // Write operations still use the protected endpoint — correct
         await api.put(`/api/employee-categories/${editingId}`, payload);
-        setSuccess('Category updated successfully!');
+        toast.success('Category updated successfully!');
       } else {
         await api.post('/api/employee-categories', payload);
-        setSuccess('Category added successfully!');
+        toast.success('Category added successfully!');
       }
       resetForm(); fetchCategories();
-      setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save record.');
+      toast.error(err.response?.data?.message || 'Failed to save record.');
     }
   };
 
@@ -92,10 +89,10 @@ const EmployeeCategoryFile = () => {
         closeConfirm();
         try {
           await api.delete(`/api/employee-categories/${empCat}`);
-          setSuccess('Deleted!');
+          toast.success('Deleted!');
           fetchCategories();
         } catch (err) {
-          setError(err.response?.data?.message || 'Failed to delete');
+          toast.error(err.response?.data?.message || 'Failed to delete');
         }
       },
     });
@@ -121,17 +118,6 @@ const EmployeeCategoryFile = () => {
           </h1>
           <p className="text-slate-500 font-medium">Define employee category codes and designations.</p>
         </header>
-
-        {success && (
-          <div className="mb-6 p-4 bg-green-500/10 border border-green-500/30 text-green-400 rounded-xl font-semibold">
-            {success}
-          </div>
-        )}
-        {error && (
-          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl font-semibold">
-            {error}
-          </div>
-        )}
 
         {isAdmin() && (
           <section className="bg-[#0f172a] rounded-3xl p-8 mb-10 border border-slate-800 shadow-2xl">

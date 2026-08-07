@@ -33,28 +33,30 @@ public class NonLabourEntryService {
     @Autowired
     private NonLabourBonusPaymentRepository bonusPaymentRepository;
 
-    public NonLabourEntry create(Integer empNo, LocalDate workDate,
+    public NonLabourEntry create(Integer empNo, LocalDate workDate, String shift, String vesselNo,
                                   BigDecimal firstSlab, BigDecimal secondSlab,
                                   String createdBy) {
         if (!employeeRepository.existsById(empNo)) {
             throw new IllegalArgumentException("Employee not found: " + empNo);
         }
 
-        if (nonLabourEntryRepository.existsByEmpNoAndWorkDate(empNo, workDate)) {
-            throw new IllegalArgumentException(
-                "A record for employee " + empNo + " on " + workDate + " already exists.");
-        }
+        String shiftValue = (shift == null || shift.isBlank()) ? "D" : shift;
+
+        List<NonLabourEntry> existing = nonLabourEntryRepository.findByEmpNoAndWorkDate(empNo, workDate);
+        validateShiftExclusivity(existing, shiftValue, empNo, workDate);
 
         NonLabourEntry entry = new NonLabourEntry();
         entry.setEmpNo(empNo);
         entry.setWorkDate(workDate);
+        entry.setShift(shiftValue);
+        entry.setVesselNo(vesselNo);
         entry.setFirstSlab(firstSlab);
         entry.setSecondSlab(secondSlab);
         entry.setCreatedBy(createdBy);
         return nonLabourEntryRepository.save(entry);
     }
 
-    public NonLabourEntry update(Long id, Integer empNo, LocalDate workDate,
+    public NonLabourEntry update(Long id, Integer empNo, LocalDate workDate, String shift,
                                   BigDecimal firstSlab, BigDecimal secondSlab) {
         NonLabourEntry e = nonLabourEntryRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("Entry not found: " + id));
@@ -62,30 +64,57 @@ public class NonLabourEntryService {
             throw new IllegalArgumentException("Cannot edit a processed entry.");
         }
 
-        // empNo/workDate are optional here — callers that only edit slab values
-        // (e.g. the Non-Labour Payment page) omit them, so fall back to the
-        // entry's current values rather than nulling out the business key.
+        // empNo/workDate/shift are optional here — callers that only edit slab
+        // values (e.g. the Non-Labour Payment page) omit them, so fall back to
+        // the entry's current values rather than nulling out the business key.
         Integer targetEmpNo = empNo != null ? empNo : e.getEmpNo();
         LocalDate targetWorkDate = workDate != null ? workDate : e.getWorkDate();
+        String targetShift = (shift == null || shift.isBlank()) ? e.getShift() : shift;
 
         if (!employeeRepository.existsById(targetEmpNo)) {
             throw new IllegalArgumentException("Employee not found: " + targetEmpNo);
         }
-        if (nonLabourEntryRepository.existsByEmpNoAndWorkDateAndIdNot(targetEmpNo, targetWorkDate, id)) {
-            throw new IllegalArgumentException(
-                "A record for employee " + targetEmpNo + " on " + targetWorkDate + " already exists.");
-        }
+
+        List<NonLabourEntry> existing =
+            nonLabourEntryRepository.findByEmpNoAndWorkDateAndIdNot(targetEmpNo, targetWorkDate, id);
+        validateShiftExclusivity(existing, targetShift, targetEmpNo, targetWorkDate);
+
         // empNo/workDate feed the record's composite business key, but this
         // always targets the row by its primary key `id`, so changing them
         // here renames the key in place instead of creating a duplicate row.
         e.setEmpNo(targetEmpNo);
         e.setWorkDate(targetWorkDate);
+        e.setShift(targetShift);
         e.setFirstSlab(firstSlab);
         e.setSecondSlab(secondSlab);
         e.setBonusAmount(firstSlab.multiply(new BigDecimal("0.50"))
             .add(secondSlab.multiply(new BigDecimal("0.75")))
             .setScale(2, RoundingMode.HALF_UP));
         return nonLabourEntryRepository.save(e);
+    }
+
+    /**
+     * Enforces the D/N/DN mutual-exclusion rule for a given (empNo, workDate):
+     * a DN record and any D/N record can never coexist, and the same shift
+     * can't be entered twice. `existing` must already exclude the row being
+     * updated (if any).
+     */
+    private void validateShiftExclusivity(List<NonLabourEntry> existing, String incomingShift,
+                                           Integer empNo, LocalDate workDate) {
+        boolean hasDN = existing.stream().anyMatch(e -> "DN".equals(e.getShift()));
+        if (hasDN) {
+            throw new IllegalArgumentException(
+                "This employee already has a Day & Night record on this date; a separate Day or Night record cannot be added.");
+        }
+        if ("DN".equals(incomingShift) && !existing.isEmpty()) {
+            throw new IllegalArgumentException(
+                "This employee already has a Day/Night record on this date; a Day & Night record cannot be added.");
+        }
+        boolean exactDuplicate = existing.stream().anyMatch(e -> incomingShift.equals(e.getShift()));
+        if (exactDuplicate) {
+            throw new IllegalArgumentException(
+                "A record for employee " + empNo + " on " + workDate + " already exists.");
+        }
     }
 
     public void delete(Long id) {

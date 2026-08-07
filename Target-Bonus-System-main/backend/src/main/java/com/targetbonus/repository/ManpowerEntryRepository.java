@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Repository
@@ -70,4 +71,10 @@ public interface ManpowerEntryRepository extends JpaRepository<ManpowerEntry, Lo
     // Used to un-mark entries when resetting a month's calculation
     List<ManpowerEntry> findByEmpNoAndProcessedMonthAndProcessedYear(
         Integer empNo, Integer processedMonth, Integer processedYear);
+
+    // ── Export queries ───────────────────────────────────────────────────
+    List<ManpowerEntry> findByCreatedAtBetweenOrderByCreatedAtAsc(
+        LocalDateTime from, LocalDateTime to);
+
+    List<ManpowerEntry> findAllByOrderByCreatedAtAsc();
 }

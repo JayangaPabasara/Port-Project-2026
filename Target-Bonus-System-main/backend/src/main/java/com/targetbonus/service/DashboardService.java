@@ -2,14 +2,19 @@ package com.targetbonus.service;
 
 import com.targetbonus.repository.EmployeeRepository;
 import com.targetbonus.repository.InquiryRepository;
+import com.targetbonus.repository.LabourBonusPaymentRepository;
+import com.targetbonus.repository.NonLabourBonusPaymentRepository;
 import com.targetbonus.repository.VesselEntryRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class DashboardService {
@@ -23,16 +28,41 @@ public class DashboardService {
     @Autowired
     private InquiryRepository inquiryRepository;
 
+    @Autowired
+    private LabourBonusPaymentRepository labourBonusPaymentRepository;
+
+    @Autowired
+    private NonLabourBonusPaymentRepository nonLabourBonusPaymentRepository;
+
     public Map<String, Object> getStats() {
         Map<String, Object> stats = new HashMap<>();
-        long todayVessels = vesselEntryRepository.findByDateWorked(java.time.LocalDate.now()).size();
+
+        // 1. Today's vessel entries — count by created_at (entry date, not work date)
+        java.time.LocalDate today = java.time.LocalDate.now();
+        long todayVessels = vesselEntryRepository.countByCreatedAtDate(today);
         stats.put("todayVesselEntries", todayVessels);
+
+        // 2. Total employees in system
         long totalEmployees = employeeRepository.count();
         stats.put("totalEmployees", totalEmployees);
+
+        // 3. Total bonus paid = SUM of grand_total from BOTH bonus payment tables
+        BigDecimal labourTotal = labourBonusPaymentRepository.sumGrandTotal();
+        BigDecimal nlTotal = nonLabourBonusPaymentRepository.sumGrandTotal();
+        BigDecimal totalBonus = (labourTotal != null ? labourTotal : BigDecimal.ZERO)
+            .add(nlTotal != null ? nlTotal : BigDecimal.ZERO);
+        stats.put("totalBonusPaid", totalBonus);
+
+        // 4. Total distinct employees who received any bonus payment
+        Set<Integer> paidEmpNos = new HashSet<>();
+        paidEmpNos.addAll(labourBonusPaymentRepository.findDistinctEmpNos());
+        paidEmpNos.addAll(nonLabourBonusPaymentRepository.findDistinctEmpNos());
+        stats.put("totalBonusPaidEmployees", paidEmpNos.size());
+
+        // 5. Open inquiries count
         long openInquiries = inquiryRepository.countByStatus("OPEN");
         stats.put("openInquiries", openInquiries);
-        stats.put("totalBonusPaid", 0);
-        stats.put("totalBonusPaidEmployees", 0);
+
         return stats;
     }
 

@@ -29,4 +29,6 @@ public interface EmployeeRepository extends JpaRepository<Employee, Integer> {
         nativeQuery = true
     )
     List<Employee> searchByEmpNoOrName(@Param("q") String q);
+
+    List<Employee> findAllByOrderByEmpNoAsc();
 }

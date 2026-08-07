@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
-import { CheckCircle, AlertCircle, Send, Edit3, Trash2, X } from 'lucide-react';
+import { Send, Edit3, Trash2, X } from 'lucide-react';
 import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
 
@@ -13,7 +14,6 @@ const InquiryPage = () => {
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
-  const [status, setStatus] = useState({ success: '', error: '' });
   const [submitting, setSubmitting] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [confirmModal, setConfirmModal] = useState({
@@ -36,7 +36,7 @@ const InquiryPage = () => {
       setInquiries(res.data || []);
       setCurrentPage(1);
     } catch {
-      setStatus((p) => ({ ...p, error: 'Failed to load your inquiries.' }));
+      toast.error('Failed to load your inquiries.');
     } finally {
       setLoading(false);
     }
@@ -44,26 +44,24 @@ const InquiryPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setStatus({ success: '', error: '' });
     if (!form.title.trim() || !form.message.trim()) {
-      setStatus({ success: '', error: 'Title and message are required.' });
+      toast.error('Title and message are required.');
       return;
     }
     setSubmitting(true);
     try {
       if (editingId) {
         await api.put(`/api/inquiries/${editingId}`, form);
-        setStatus({ success: 'Inquiry updated.', error: '' });
+        toast.success('Inquiry updated.');
       } else {
         await api.post('/api/inquiries', form);
-        setStatus({ success: 'Inquiry submitted.', error: '' });
+        toast.success('Inquiry submitted.');
       }
       setForm(emptyForm);
       setEditingId(null);
       fetchMyInquiries();
-      setTimeout(() => setStatus((p) => ({ ...p, success: '' })), 3000);
     } catch (err) {
-      setStatus({ success: '', error: err.response?.data?.message || err.response?.data || 'Failed to submit inquiry.' });
+      toast.error(err.response?.data?.message || err.response?.data || 'Failed to submit inquiry.');
     } finally {
       setSubmitting(false);
     }
@@ -88,15 +86,13 @@ const InquiryPage = () => {
       confirmText: 'Delete',
       onConfirm: async () => {
         closeConfirm();
-        setStatus({ success: '', error: '' });
         try {
           await api.delete(`/api/inquiries/${id}`);
-          setStatus({ success: 'Inquiry deleted.', error: '' });
+          toast.success('Inquiry deleted.');
           if (editingId === id) cancelEdit();
           fetchMyInquiries();
-          setTimeout(() => setStatus((p) => ({ ...p, success: '' })), 3000);
         } catch (err) {
-          setStatus({ success: '', error: err.response?.data?.message || 'Failed to delete inquiry.' });
+          toast.error(err.response?.data?.message || 'Failed to delete inquiry.');
         }
       },
     });
@@ -114,16 +110,6 @@ const InquiryPage = () => {
           <p className="text-slate-500">Send a question or issue to the administrator and track its status.</p>
         </header>
 
-        {status.success && (
-          <div className="bg-green-900/20 border border-green-500 rounded-xl p-4 mb-6 text-green-400 flex items-center gap-3">
-            <CheckCircle size={20} /> {status.success}
-          </div>
-        )}
-        {status.error && (
-          <div className="bg-red-900/20 border border-red-500 rounded-xl p-4 mb-6 text-red-400 flex items-center gap-3">
-            <AlertCircle size={20} /> {status.error}
-          </div>
-        )}
 
         <div className="bg-[#0f172a] p-8 rounded-3xl border border-slate-800 shadow-2xl mb-10">
           <div className="flex items-center justify-between mb-6">

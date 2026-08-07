@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
 import { UserPlus, UserCog, Trash2, Edit3, X, Eye, EyeOff, Copy, Check, ShieldCheck } from 'lucide-react';
 import ConfirmModal from '../layout/ConfirmModal';
@@ -12,8 +13,6 @@ const SuperAdminDashboard = () => {
   const [openDialog, setOpenDialog] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [formData, setFormData] = useState({ username: '', password: '', role: 'DATA_ENTRY' });
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', onConfirm: null,
@@ -40,7 +39,7 @@ const SuperAdminDashboard = () => {
 
   const fetchUsers = async () => {
     try { const res = await api.get('/api/users'); setUsers(res.data); setCurrentPage(1); }
-    catch { setError('Failed to fetch system users'); }
+    catch { toast.error('Failed to fetch system users'); }
     finally { setLoading(false); }
   };
 
@@ -56,13 +55,13 @@ const SuperAdminDashboard = () => {
         const updateData = { username: formData.username, role: formData.role };
         if (formData.password) updateData.password = formData.password;
         await api.put(`/api/users/${editingUser.id}`, updateData);
-        setSuccess('Updated successfully');
+        toast.success('Updated successfully');
       } else {
         await api.post('/api/auth/signup', formData);
-        setSuccess('Registered successfully');
+        toast.success('Registered successfully');
       }
-      setOpenDialog(false); fetchUsers(); setTimeout(() => setSuccess(''), 3000);
-    } catch (err) { setError(err.response?.data?.message || 'Transaction failed'); }
+      setOpenDialog(false); fetchUsers();
+    } catch (err) { toast.error(err.response?.data?.message || 'Transaction failed'); }
   };
 
   const handleDelete = (id) => {
@@ -74,8 +73,8 @@ const SuperAdminDashboard = () => {
       confirmText: 'Terminate',
       onConfirm: async () => {
         closeConfirm();
-        try { await api.delete(`/api/users/${id}`); setSuccess('Deleted'); fetchUsers(); }
-        catch { setError('Deletion failed'); }
+        try { await api.delete(`/api/users/${id}`); toast.success('Deleted'); fetchUsers(); }
+        catch { toast.error('Deletion failed'); }
       },
     });
   };
@@ -149,9 +148,6 @@ const SuperAdminDashboard = () => {
             <UserPlus size={18} /> Register New User
           </button>
         </header>
-
-        {success && <div className="mb-6 p-4 bg-green-500/10 border border-green-500/50 text-green-400 rounded-xl text-xs font-bold tracking-widest uppercase">✅ {success}</div>}
-        {error && <div className="mb-6 p-4 bg-red-500/10 border border-red-500/50 text-red-400 rounded-xl text-xs font-bold">⚠️ {error}</div>}
 
         {/* Data Entry user creation form */}
         <div className="bg-[#0f172a] rounded-[2.5rem] border border-slate-800 overflow-hidden shadow-2xl mb-10">

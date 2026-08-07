@@ -10,7 +10,8 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "non_labour_entries",
     uniqueConstraints = @UniqueConstraint(
-        columnNames = {"emp_no", "work_date"}
+        name = "uq_non_labour_entry",
+        columnNames = {"emp_no", "work_date", "shift"}
     ))
 public class NonLabourEntry {
 
@@ -23,6 +24,14 @@ public class NonLabourEntry {
 
     @Column(name = "work_date", nullable = false)
     private LocalDate workDate;
+
+    // 'D' = Day, 'N' = Night, 'DN' = combined Day & Night — see
+    // NonLabourEntryService for the D/N/DN mutual-exclusion rule.
+    @Column(name = "shift", length = 2, nullable = false)
+    private String shift = "D";
+
+    @Column(name = "vessel_no", length = 20)
+    private String vesselNo;
 
     @Column(name = "first_slab", precision = 10, scale = 2, nullable = false)
     private BigDecimal firstSlab;
@@ -68,6 +77,12 @@ public class NonLabourEntry {
 
     public LocalDate getWorkDate() { return workDate; }
     public void setWorkDate(LocalDate workDate) { this.workDate = workDate; }
+
+    public String getShift() { return shift; }
+    public void setShift(String shift) { this.shift = shift; }
+
+    public String getVesselNo() { return vesselNo; }
+    public void setVesselNo(String vesselNo) { this.vesselNo = vesselNo; }
 
     public BigDecimal getFirstSlab() { return firstSlab; }
     public void setFirstSlab(BigDecimal firstSlab) { this.firstSlab = firstSlab; }

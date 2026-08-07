@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
 import useCurrentUser from '../../utils/useCurrentUser';
 import { Plus, Edit2, Trash2 } from 'lucide-react';
@@ -13,8 +14,6 @@ const RateFile = () => {
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({ cargoCode: '', cargoDetails: '', target1: '', target2: '' });
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', onConfirm: null,
@@ -38,7 +37,7 @@ const RateFile = () => {
       setRates(res.data);
       setCurrentPage(1);
     } catch (err) {
-      setError('Failed to load rate records. Please refresh the page.');
+      toast.error('Failed to load rate records. Please refresh the page.');
       console.error('Failed to load rate files:', err);
     } finally {
       setLoading(false);
@@ -52,8 +51,7 @@ const RateFile = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(''); setSuccess('');
-    if (!isAdmin()) { setError('Unauthorised'); return; }
+    if (!isAdmin()) { toast.error('Unauthorised'); return; }
     try {
       const payload = {
         cargoCode: parseInt(formData.cargoCode, 10),
@@ -64,15 +62,14 @@ const RateFile = () => {
       if (editingId) {
         // Write operations still use the protected endpoint — correct
         await api.put(`/api/rate-files/${editingId}`, payload);
-        setSuccess('Rate updated successfully!');
+        toast.success('Rate updated successfully!');
       } else {
         await api.post('/api/rate-files', payload);
-        setSuccess('Rate added successfully!');
+        toast.success('Rate added successfully!');
       }
       resetForm(); fetchRates();
-      setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save record.');
+      toast.error(err.response?.data?.message || 'Failed to save record.');
     }
   };
 
@@ -98,10 +95,10 @@ const RateFile = () => {
         closeConfirm();
         try {
           await api.delete(`/api/rate-files/${cargoCode}`);
-          setSuccess('Deleted!');
+          toast.success('Deleted!');
           fetchRates();
         } catch (err) {
-          setError(err.response?.data?.message || 'Failed to delete');
+          toast.error(err.response?.data?.message || 'Failed to delete');
         }
       },
     });
@@ -127,17 +124,6 @@ const RateFile = () => {
           </h1>
           <p className="text-slate-500 font-medium">Define cargo target rates used for bonus calculation.</p>
         </header>
-
-        {success && (
-          <div className="mb-6 p-4 bg-green-500/10 border border-green-500/30 text-green-400 rounded-xl font-semibold">
-            {success}
-          </div>
-        )}
-        {error && (
-          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl font-semibold">
-            {error}
-          </div>
-        )}
 
         {isAdmin() && (
           <section className="bg-[#0f172a] rounded-3xl p-8 mb-10 border border-slate-800 shadow-2xl">

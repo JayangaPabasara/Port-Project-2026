@@ -1,22 +1,24 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
 import useCurrentUser from '../../utils/useCurrentUser';
-import { CheckCircle, AlertCircle, Plus, Trash2, Edit2, ArrowRightLeft, Lock, PlusCircle } from 'lucide-react';
+import { Plus, Trash2, Edit2, Lock, PlusCircle } from 'lucide-react';
 import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
+import ExportBar from '../layout/ExportBar';
+import InquireBox from '../layout/InquireBox';
+import { exportTablePDF, exportTableExcel } from '../../utils/exportUtils';
 
 const PAGE_SIZE = 10;
 
 const todayStr = () => new Date().toISOString().split('T')[0];
 
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-const now = new Date();
-const currentMonth = now.getMonth() + 1;
-const currentYear = now.getFullYear();
-const YEAR_OPTIONS = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1];
+// 'D' = Day, 'N' = Night, 'DN' = combined Day & Night shift.
+const shiftLabel = (s) => (s === 'D' ? 'Day' : s === 'N' ? 'Night' : 'Day & Night');
+const shiftBadgeClass = (s) =>
+  s === 'D' ? 'bg-blue-500/20 text-blue-400'
+    : s === 'N' ? 'bg-purple-500/20 text-purple-400'
+      : 'bg-teal-500/20 text-teal-400';
 
 const emptyForm = {
   vesselNo: '',
@@ -35,17 +37,19 @@ const emptyForm = {
 };
 
 const VesselInformationEntry = () => {
-  useCurrentUser();
+  const { user } = useCurrentUser();
   const [form, setForm] = useState(emptyForm);
   const [payOffices, setPayOffices] = useState([]);
   const [rateFiles, setRateFiles] = useState([]);
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState({ success: '', error: '' });
+  const [tonnageError, setTonnageError] = useState('');
+  const [detentionError, setDetentionError] = useState('');
 
   const [viewMode, setViewMode] = useState('today');
-  const [filterMonth, setFilterMonth] = useState(currentMonth);
-  const [filterYear, setFilterYear] = useState(currentYear);
+  const [rangeFrom, setRangeFrom] = useState('');
+  const [rangeTo, setRangeTo] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const [dataEntryLocked, setDataEntryLocked] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -81,11 +85,19 @@ const VesselInformationEntry = () => {
   useEffect(() => {
     if (viewMode === 'today') {
       fetchTodayEntries();
+    } else if (rangeFrom && rangeTo) {
+      fetchRangeEntries();
     } else {
-      fetchMonthEntries();
+      setEntries([]);
+      setLoading(false);
     }
+    setCurrentPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, filterMonth, filterYear]);
+  }, [viewMode, rangeFrom, rangeTo]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm]);
 
   const fetchPayOffices = async () => {
     try {
@@ -130,34 +142,31 @@ const VesselInformationEntry = () => {
     } catch (err) {
       // Show an error message but do NOT crash or logout.
       // The axiosConfig interceptor will NOT logout on /api/public/** 401s.
-      setStatus((prev) => ({
-        ...prev,
-        error: "Could not load today's vessel entries. The backend may not be running.",
-      }));
+      toast.error("Could not load today's vessel entries. The backend may not be running.");
     } finally {
       setLoading(false);
     }
   };
 
-  const fetchMonthEntries = async () => {
+  const fetchRangeEntries = async () => {
     setLoading(true);
     try {
-      const res = await api.get('/api/public/data-entry/vessel-entries-month', {
-        params: { month: filterMonth, year: filterYear },
+      const res = await api.get('/api/public/data-entry/vessel-entries-range', {
+        params: { from: rangeFrom, to: rangeTo },
       });
       setEntries(res.data || []);
       setCurrentPage(1);
     } catch (err) {
-      setStatus((prev) => ({
-        ...prev,
-        error: "Could not load this month's vessel entries. The backend may not be running.",
-      }));
+      toast.error('Could not load vessel entries for this date range. The backend may not be running.');
     } finally {
       setLoading(false);
     }
   };
 
-  const refreshEntries = () => (viewMode === 'today' ? fetchTodayEntries() : fetchMonthEntries());
+  const refreshEntries = () => {
+    if (viewMode === 'today') fetchTodayEntries();
+    else if (rangeFrom && rangeTo) fetchRangeEntries();
+  };
 
   const handleChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -173,13 +182,13 @@ const VesselInformationEntry = () => {
   };
 
   const SHIFT_TIMES = {
-    D: { actualStartTime: '08:30', actualStopTime: '17:30' },
-    N: { actualStartTime: '17:30', actualStopTime: '06:30' },
+    D:  { actualStartTime: '08:30', actualStopTime: '17:30' },
+    N:  { actualStartTime: '17:30', actualStopTime: '06:30' },
+    DN: { actualStartTime: '08:30', actualStopTime: '06:30' },
   };
 
-  const toggleShift = () => {
+  const handleShiftChange = (nextShift) => {
     setForm((prev) => {
-      const nextShift = prev.shift === 'D' ? 'N' : 'D';
       const times = SHIFT_TIMES[nextShift];
       return {
         ...prev,
@@ -210,6 +219,8 @@ const VesselInformationEntry = () => {
     setShowAddOffice(false);
     setNewOffice('');
     setOfficeError('');
+    setTonnageError('');
+    setDetentionError('');
   };
 
   const handleEdit = (entry) => {
@@ -239,6 +250,8 @@ const VesselInformationEntry = () => {
     setShowAddOffice(false);
     setNewOffice('');
     setOfficeError('');
+    setTonnageError('');
+    setDetentionError('');
   };
 
   const isDuplicate = () =>
@@ -252,22 +265,51 @@ const VesselInformationEntry = () => {
         (e.shiftLetter || 'A') === form.shiftLetter
     );
 
+  const validateTonnage = (value) => {
+    const n = parseFloat(value);
+    if (value === '' || !Number.isFinite(n) || n <= 0) {
+      setTonnageError('Tonnage must be greater than 0.');
+      return false;
+    }
+    setTonnageError('');
+    return true;
+  };
+
+  const validateDetention = (value) => {
+    if (value === '') {
+      setDetentionError('');
+      return true;
+    }
+    const n = parseInt(value, 10);
+    if (Number.isFinite(n) && n < 0) {
+      setDetentionError('Detention cannot be negative.');
+      return false;
+    }
+    setDetentionError('');
+    return true;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setStatus({ success: '', error: '' });
 
     if (dataEntryLocked) {
-      setStatus({ success: '', error: 'Data entry is currently locked for monthly processing.' });
+      toast.error('Data entry is currently locked for monthly processing.');
       return;
     }
 
     if (!form.vesselNo.trim() || !form.gangHatchNo.trim() || !form.dateWorked || !form.shift) {
-      setStatus({ success: '', error: 'Vessel No, Gang/Hatch No, Date Worked and Shift are required.' });
+      toast.error('Vessel No, Gang/Hatch No, Date Worked and Shift are required.');
+      return;
+    }
+
+    const tonnageOk = validateTonnage(form.tonnage);
+    const detentionOk = validateDetention(form.detention);
+    if (!tonnageOk || !detentionOk) {
       return;
     }
 
     if (isDuplicate()) {
-      setStatus({ success: '', error: 'This vessel/hatch/shift already entered today.' });
+      toast.error('This vessel/hatch/shift already entered today.');
       return;
     }
 
@@ -290,20 +332,16 @@ const VesselInformationEntry = () => {
     try {
       if (editingId) {
         await api.put(`/api/vessel-entries/${editingId}`, payload);
-        setStatus({ success: 'Vessel entry updated!', error: '' });
+        toast.success('Vessel entry updated!');
         setEditingId(null);
       } else {
         await api.post('/api/vessel-entries', payload);
-        setStatus({ success: 'Vessel entry added successfully!', error: '' });
+        toast.success('Vessel entry added successfully!');
       }
       resetForm();
       refreshEntries();
-      setTimeout(() => setStatus((p) => ({ ...p, success: '' })), 3000);
     } catch (err) {
-      setStatus({
-        success: '',
-        error: err.response?.data?.message || 'Failed to save vessel entry.',
-      });
+      toast.error(err.response?.data?.message || 'Failed to save vessel entry.');
     }
   };
 
@@ -316,23 +354,24 @@ const VesselInformationEntry = () => {
       confirmText: 'Delete',
       onConfirm: async () => {
         closeConfirm();
-        setStatus({ success: '', error: '' });
         try {
           await api.delete(`/api/vessel-entries/${id}`);
-          setStatus({ success: 'Vessel entry deleted.', error: '' });
+          toast.success('Vessel entry deleted.');
           refreshEntries();
-          setTimeout(() => setStatus((p) => ({ ...p, success: '' })), 3000);
         } catch (err) {
-          setStatus({
-            success: '',
-            error: err.response?.data?.message || 'Failed to delete vessel entry.',
-          });
+          toast.error(err.response?.data?.message || 'Failed to delete vessel entry.');
         }
       },
     });
   };
 
-  const pagedEntries = entries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  // Client-side only — never sent to the export request.
+  const filteredEntries = searchTerm.trim()
+    ? entries.filter((e) =>
+        (e.vesselNo || '').toLowerCase().includes(searchTerm.trim().toLowerCase()))
+    : entries;
+
+  const pagedEntries = filteredEntries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   return (
     <div className="min-h-screen bg-[#020617] text-slate-300">
@@ -346,17 +385,6 @@ const VesselInformationEntry = () => {
           </h1>
           <p className="text-slate-500">Enter daily vessel, hatch and shift details.</p>
         </header>
-
-        {status.success && (
-          <div className="bg-green-900/20 border border-green-500 rounded-xl p-4 mb-6 text-green-400 flex items-center gap-3">
-            <CheckCircle size={20} /> {status.success}
-          </div>
-        )}
-        {status.error && (
-          <div className="bg-red-900/20 border border-red-500 rounded-xl p-4 mb-6 text-red-400 flex items-center gap-3">
-            <AlertCircle size={20} /> {status.error}
-          </div>
-        )}
 
         {dataEntryLocked && (
           <div className="bg-amber-900/20 border border-amber-500 rounded-xl p-4 mb-6 text-amber-400 flex items-center gap-3 font-semibold">
@@ -402,55 +430,36 @@ const VesselInformationEntry = () => {
                 />
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Shift (D/N) *</label>
-                <div className="flex items-center gap-3">
-
-                  {/* Existing D/N toggle */}
-                  <span className={`px-4 py-3 rounded-xl font-black text-xs uppercase tracking-widest ${
-                    form.shift === 'D'
-                      ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40'
-                      : 'bg-purple-500/20 text-purple-400 border border-purple-500/40'
-                  }`}>
-                    {form.shift === 'D' ? 'DAY' : 'NIGHT'}
-                  </span>
-                  <button
-                    type="button" onClick={toggleShift} title="Toggle Day/Night"
-                    className="p-3 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all active:scale-90"
+                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Shift *</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <select
+                    value={form.shift}
+                    onChange={(e) => handleShiftChange(e.target.value)}
+                    className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
                   >
-                    <ArrowRightLeft size={16} />
-                  </button>
-
-                  {/* A/B gang letter toggle */}
-                  <span className={`px-4 py-3 rounded-xl font-black text-sm uppercase tracking-widest ${
-                    form.shiftLetter === 'A'
-                      ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
-                      : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                  }`}>
-                    {form.shiftLetter}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setForm((prev) => ({
-                      ...prev,
-                      shiftLetter: prev.shiftLetter === 'A' ? 'B' : 'A',
-                    }))}
-                    title="Toggle A/B gang shift"
-                    className="p-3 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all active:scale-90"
+                    <option value="D">Day</option>
+                    <option value="N">Night</option>
+                    <option value="DN">Day & Night</option>
+                  </select>
+                  <select
+                    value={form.shiftLetter}
+                    onChange={(e) => handleChange('shiftLetter', e.target.value)}
+                    className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
                   >
-                    <ArrowRightLeft size={16} />
-                  </button>
-
-                  <span className="text-slate-500 text-xs font-bold">
-                    → {form.shiftLetter}-{form.shift === 'D' ? 'Day' : 'Night'}
-                  </span>
+                    <option value="A">A</option>
+                    <option value="B">B</option>
+                  </select>
                 </div>
+                <span className="text-slate-500 text-xs font-bold mt-2 block">
+                  → {form.shiftLetter}-{shiftLabel(form.shift)}
+                </span>
               </div>
             </div>
 
             {/* Row 2: Date, Vessel Name, Work Point */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Date Worked *</label>
+                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Date Worked * (mm/dd/yyyy)</label>
                 <input
                   type="date" value={form.dateWorked}
                   onChange={(e) => handleChange('dateWorked', e.target.value)}
@@ -475,7 +484,7 @@ const VesselInformationEntry = () => {
                     onChange={(e) => handleChange('workPoint', e.target.value)}
                     className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                   >
-                    <option value="">Select office</option>
+                    <option value="">Select Work Point</option>
                     {payOffices.map((o) => <option key={o.id} value={o.name}>{o.name}</option>)}
                   </select>
                   <button
@@ -539,12 +548,17 @@ const VesselInformationEntry = () => {
               <div>
                 <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Detention</label>
                 <input
-                  type="number" value={form.detention}
-                  onChange={(e) => handleChange('detention', e.target.value)}
+                  type="number" min="0" value={form.detention}
+                  onChange={(e) => { handleChange('detention', e.target.value); if (detentionError) validateDetention(e.target.value); }}
+                  onBlur={(e) => validateDetention(e.target.value)}
+                  onWheel={(e) => e.currentTarget.blur()}
                   placeholder="e.g. 30, 230, 4"
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
                 <p className="text-[10px] text-slate-500 mt-1">30=30min | 230=2h30m | 4=4hrs</p>
+                {detentionError && (
+                  <p className="text-[10px] text-red-400 mt-1">{detentionError}</p>
+                )}
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Cargo Code</label>
@@ -576,11 +590,16 @@ const VesselInformationEntry = () => {
               <div>
                 <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Tonnage (Tons)</label>
                 <input
-                  type="number" step="0.01" value={form.tonnage}
-                  onChange={(e) => handleChange('tonnage', e.target.value)}
+                  type="number" step="0.01" min="0" value={form.tonnage}
+                  onChange={(e) => { handleChange('tonnage', e.target.value); if (tonnageError) validateTonnage(e.target.value); }}
+                  onBlur={(e) => validateTonnage(e.target.value)}
+                  onWheel={(e) => e.currentTarget.blur()}
                   placeholder="0.00"
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
+                {tonnageError && (
+                  <p className="text-[10px] text-red-400 mt-1">{tonnageError}</p>
+                )}
               </div>
             </div>
 
@@ -631,35 +650,64 @@ const VesselInformationEntry = () => {
               This Month
             </button>
           </div>
-          {viewMode === 'month' && (
-            <div className="flex gap-3">
-              <select
-                value={filterMonth}
-                onChange={(e) => setFilterMonth(Number(e.target.value))}
-                className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-2.5 focus:border-cyan-500 outline-none text-white text-sm"
-              >
-                {MONTH_NAMES.map((m, idx) => (
-                  <option key={m} value={idx + 1}>{m}</option>
-                ))}
-              </select>
-              <select
-                value={filterYear}
-                onChange={(e) => setFilterYear(Number(e.target.value))}
-                className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-2.5 focus:border-cyan-500 outline-none text-white text-sm"
-              >
-                {YEAR_OPTIONS.map((y) => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
-              </select>
-            </div>
-          )}
         </div>
+
+        {/* Inquire: date range + search + export — drives the records table below */}
+        {viewMode === 'month' && (
+          <InquireBox>
+            <ExportBar
+              label="Export Vessel Records"
+              from={rangeFrom}
+              to={rangeTo}
+              onFromChange={setRangeFrom}
+              onToChange={setRangeTo}
+              search={searchTerm}
+              onSearchChange={setSearchTerm}
+              searchPlaceholder="Search vessel no..."
+              onExport={async (format, from, to) => {
+                try {
+                  const params = {};
+                  if (from) params.from = from;
+                  if (to) params.to = to;
+                  const res = await api.get('/api/public/export/vessel-entries', { params });
+                  const columns = [
+                    'Vessel No', 'Hatch No', 'Date Worked', 'Shift',
+                    'Vessel Name', 'Work Point', 'Start', 'Stop',
+                    'Detention', 'Cargo', 'Cargo Details', 'Tonnage', 'Entry Date',
+                  ];
+                  const rows = res.data.map((e) => [
+                    e.vesselNo, e.gangHatchNo, e.dateWorked, e.shift,
+                    e.vesselName || '', e.workPoint || '', e.startTime || '', e.stopTime || '',
+                    e.detention || '0', e.cargoCode || '', e.cargoDetails || '',
+                    e.tonnage || '0', e.enteredDate || '',
+                  ]);
+                  const subtitle = from || to
+                    ? `Entry Date: From ${from || 'beginning'} To ${to || 'now'} (filtered by created date)`
+                    : 'All Vessel Records';
+                  const opts = {
+                    title: 'Vessel Information Records',
+                    subtitle, columns, rows,
+                    filename: `Vessel_Records_${from || 'all'}`,
+                    generatedBy: user?.userId || user?.username || '',
+                  };
+                  if (format === 'pdf') await exportTablePDF(opts);
+                  else exportTableExcel(opts);
+                } catch (e) { console.error(e); }
+              }}
+            />
+            {!rangeFrom && !rangeTo && (
+              <p className="text-[11px] text-amber-400/80 mt-3">
+                Select a From and To date to load records for that range.
+              </p>
+            )}
+          </InquireBox>
+        )}
 
         {/* Entries table */}
         <div className="bg-[#0f172a] rounded-[2.5rem] border border-slate-800 overflow-hidden shadow-2xl">
           <div className="p-8 border-b border-slate-800 bg-slate-800/30">
             <h2 className="text-xl font-black text-white uppercase italic tracking-tighter">
-              {viewMode === 'today' ? "Today's Vessel Entries" : "Month's Vessel Entries"}
+              {viewMode === 'today' ? "Today's Vessel Entries" : "Vessel Entries"}
             </h2>
           </div>
           <div className="overflow-x-auto">
@@ -683,9 +731,17 @@ const VesselInformationEntry = () => {
               <tbody className="divide-y divide-slate-800">
                 {loading ? (
                   <tr><td colSpan="12" className="px-6 py-8 text-center text-slate-500">Loading...</td></tr>
-                ) : entries.length === 0 ? (
+                ) : viewMode === 'month' && (!rangeFrom || !rangeTo) ? (
                   <tr><td colSpan="12" className="px-6 py-8 text-center text-slate-500 italic">
-                    {viewMode === 'today' ? 'No vessel entries recorded today.' : 'No vessel entries recorded for this month.'}
+                    Select a From and To date in the Inquire box above to view records.
+                  </td></tr>
+                ) : filteredEntries.length === 0 ? (
+                  <tr><td colSpan="12" className="px-6 py-8 text-center text-slate-500 italic">
+                    {viewMode === 'today'
+                      ? 'No vessel entries recorded today.'
+                      : entries.length === 0
+                        ? 'No vessel entries recorded for this date range.'
+                        : 'No vessel entries match your search.'}
                   </td></tr>
                 ) : (
                   pagedEntries.map((entry) => (
@@ -695,10 +751,8 @@ const VesselInformationEntry = () => {
                       <td className="px-6 py-4 text-sm">{entry.dateWorked}</td>
                       <td className="px-6 py-4 text-sm">
                         <div className="flex items-center gap-2">
-                          <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${
-                            entry.shift === 'D' ? 'bg-blue-500/20 text-blue-400' : 'bg-purple-500/20 text-purple-400'
-                          }`}>
-                            {entry.shift === 'D' ? 'Day' : 'Night'}
+                          <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase ${shiftBadgeClass(entry.shift)}`}>
+                            {shiftLabel(entry.shift)}
                           </span>
                           <span className={`px-2 py-1 rounded-md text-[10px] font-black ${
                             (entry.shiftLetter || 'A') === 'A'
@@ -745,7 +799,7 @@ const VesselInformationEntry = () => {
             </table>
             <Pagination
               currentPage={currentPage}
-              totalItems={entries.length}
+              totalItems={filteredEntries.length}
               pageSize={PAGE_SIZE}
               onPageChange={setCurrentPage}
             />

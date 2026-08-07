@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
+import { toast } from 'react-toastify';
 import {
   Edit2, Trash2, DollarSign, RefreshCw,
-  CheckCircle, AlertCircle
 } from 'lucide-react';
 import api from '../../utils/axiosConfig';
 import useCurrentUser from '../../utils/useCurrentUser';
@@ -26,7 +26,6 @@ const NonLabourPayment = () => {
   const [loading, setLoading]       = useState(false);
   const [loaded, setLoaded]         = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [status, setStatus] = useState({ success:'', error:'' });
 
   // Calculation state (same P-flag pattern as Labour Payment)
   const [savedResults, setSavedResults]         = useState([]);
@@ -58,7 +57,7 @@ const NonLabourPayment = () => {
       setEntries(res.data||[]);
       setCurrentPage(1);
     } catch {
-      setStatus({ success:'', error:'Failed to load entries.' });
+      toast.error('Failed to load entries.');
     } finally { setLoading(false); }
   };
 
@@ -91,15 +90,14 @@ const NonLabourPayment = () => {
     setYear(now.getFullYear());
     setEntries([]); setLoaded(false);
     setAlreadyProcessed(false); setSavedResults([]);
-    setStatus({ success:'', error:'' });
   };
 
   const handleCalculate = async () => {
     if (alreadyProcessed) {
-      setStatus({ error: processedInfo + ' — Use Reset to recalculate.', success:'' });
+      toast.error(processedInfo + ' — Use Reset to recalculate.');
       return;
     }
-    setCalculating(true); setStatus({ success:'', error:'' });
+    setCalculating(true);
     try {
       const res = await api.post('/api/non-labour-bonus/calculate-and-save',
         null, { params: { month, year } });
@@ -108,7 +106,7 @@ const NonLabourPayment = () => {
       setProcessedInfo(`Calculated on ${new Date().toLocaleString()}`);
       fetchEntries(month, year);   // refresh so P badges appear
     } catch (err) {
-      setStatus({ error: err.response?.data?.error || 'Calculation failed.', success:'' });
+      toast.error(err.response?.data?.error || 'Calculation failed.');
     } finally { setCalculating(false); }
   };
 
@@ -117,10 +115,10 @@ const NonLabourPayment = () => {
       await api.delete('/api/non-labour-bonus/reset', { params:{ month, year }});
       setAlreadyProcessed(false); setSavedResults([]); setProcessedInfo('');
       setShowResetConfirm(false);
-      setStatus({ success:'Reset complete. You can now recalculate.', error:'' });
+      toast.success('Reset complete. You can now recalculate.');
       fetchEntries(month, year);
     } catch (err) {
-      setStatus({ error: err.response?.data?.error||'Reset failed.', success:'' });
+      toast.error(err.response?.data?.error || 'Reset failed.');
       setShowResetConfirm(false);
     }
   };
@@ -138,11 +136,10 @@ const NonLabourPayment = () => {
         firstSlab:  parseFloat(editFirst),
         secondSlab: parseFloat(editSecond),
       });
-      setStatus({ success:'Updated.', error:'' });
+      toast.success('Updated.');
       cancelEdit(); fetchEntries(month, year);
-      setTimeout(() => setStatus(s=>({...s,success:''})), 3000);
     } catch (err) {
-      setStatus({ success:'', error: err.response?.data?.error||'Update failed.' });
+      toast.error(err.response?.data?.error || 'Update failed.');
     }
   };
 
@@ -155,10 +152,10 @@ const NonLabourPayment = () => {
         closeConfirm();
         try {
           await api.delete(`/api/non-labour-entries/${entry.id}`);
-          setStatus({ success:'Deleted.', error:'' });
+          toast.success('Deleted.');
           fetchEntries(month, year);
         } catch (err) {
-          setStatus({ success:'', error: err.response?.data?.error||'Delete failed.' });
+          toast.error(err.response?.data?.error || 'Delete failed.');
         }
       }
     });
@@ -183,22 +180,6 @@ const NonLabourPayment = () => {
           </p>
         </div>
 
-        {/* Status */}
-        {status.success && (
-          <div className="mb-6 p-4 bg-green-500/10 border border-green-500/30
-                          text-green-400 rounded-xl text-sm font-semibold
-                          flex items-center gap-3">
-            <CheckCircle size={18}/> {status.success}
-          </div>
-        )}
-        {status.error && (
-          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30
-                          text-red-400 rounded-xl text-sm font-semibold
-                          flex items-center gap-3">
-            <AlertCircle size={18}/> {status.error}
-          </div>
-        )}
-
         {/* Filter */}
         <div className="bg-[#0f172a] border border-slate-800 rounded-3xl p-8 mb-8 shadow-2xl">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-5">
@@ -220,8 +201,7 @@ const NonLabourPayment = () => {
               <select value={year} onChange={e=>{setYear(Number(e.target.value));setEntries([]);setLoaded(false);}}
                 className="bg-[#020617] border border-slate-700 rounded-xl
                            px-4 py-3 text-white outline-none focus:border-cyan-500">
-                {[now.getFullYear()-2, now.getFullYear()-1,
-                  now.getFullYear(), now.getFullYear()+1]
+                {Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 2 + i)
                   .map(y=><option key={y} value={y}>{y}</option>)}
               </select>
             </div>
@@ -283,7 +263,7 @@ const NonLabourPayment = () => {
               <table className="w-full text-left">
                 <thead className="bg-slate-800/40 border-b border-slate-700">
                   <tr>
-                    {['EMP NO','SERVICE NO','WORK DATE',
+                    {['COMPUTER NO','SERVICE NO','WORK DATE',
                       'FIRST SLAB','SECOND SLAB','BONUS','STATUS','ACTIONS']
                       .map(h=>(
                       <th key={h} className="px-5 py-3 text-[10px] font-black
