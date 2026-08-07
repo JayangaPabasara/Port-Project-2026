@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../utils/axiosConfig';
 import { Lock, User, LogIn, Eye, EyeOff } from 'lucide-react';
@@ -9,6 +9,16 @@ const Login = ({ setUser }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
+
+  // Picks up the "session expired" message axiosConfig.js stashes before
+  // its full-page redirect to /login (a normal toast wouldn't survive that reload).
+  useEffect(() => {
+    const flash = sessionStorage.getItem('flashMessage');
+    if (flash) {
+      setError(flash);
+      sessionStorage.removeItem('flashMessage');
+    }
+  }, []);
 
   const handleLogin = async (e) => {
     e.preventDefault();
