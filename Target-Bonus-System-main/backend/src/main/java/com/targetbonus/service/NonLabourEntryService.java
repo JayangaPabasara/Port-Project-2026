@@ -1,9 +1,11 @@
 package com.targetbonus.service;
 
 import com.targetbonus.model.Employee;
+import com.targetbonus.model.ManpowerEntry;
 import com.targetbonus.model.NonLabourBonusPayment;
 import com.targetbonus.model.NonLabourEntry;
 import com.targetbonus.repository.EmployeeRepository;
+import com.targetbonus.repository.ManpowerEntryRepository;
 import com.targetbonus.repository.NonLabourBonusPaymentRepository;
 import com.targetbonus.repository.NonLabourEntryRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +35,12 @@ public class NonLabourEntryService {
     @Autowired
     private NonLabourBonusPaymentRepository bonusPaymentRepository;
 
+    @Autowired
+    private BonusRateSettingsService bonusRateSettingsService;
+
+    @Autowired
+    private ManpowerEntryRepository manpowerEntryRepository;
+
     public NonLabourEntry create(Integer empNo, LocalDate workDate, String shift, String vesselNo,
                                   BigDecimal firstSlab, BigDecimal secondSlab,
                                   String createdBy) {
@@ -44,6 +52,7 @@ public class NonLabourEntryService {
 
         List<NonLabourEntry> existing = nonLabourEntryRepository.findByEmpNoAndWorkDate(empNo, workDate);
         validateShiftExclusivity(existing, shiftValue, empNo, workDate);
+        validateNotAlreadyLabour(empNo, workDate, shiftValue);
 
         NonLabourEntry entry = new NonLabourEntry();
         entry.setEmpNo(empNo);
@@ -53,6 +62,9 @@ public class NonLabourEntryService {
         entry.setFirstSlab(firstSlab);
         entry.setSecondSlab(secondSlab);
         entry.setCreatedBy(createdBy);
+        entry.setBonusAmount(firstSlab.multiply(bonusRateSettingsService.getSlab1Rate())
+            .add(secondSlab.multiply(bonusRateSettingsService.getSlab2Rate()))
+            .setScale(2, RoundingMode.HALF_UP));
         return nonLabourEntryRepository.save(entry);
     }
 
@@ -78,6 +90,7 @@ public class NonLabourEntryService {
         List<NonLabourEntry> existing =
             nonLabourEntryRepository.findByEmpNoAndWorkDateAndIdNot(targetEmpNo, targetWorkDate, id);
         validateShiftExclusivity(existing, targetShift, targetEmpNo, targetWorkDate);
+        validateNotAlreadyLabour(targetEmpNo, targetWorkDate, targetShift);
 
         // empNo/workDate feed the record's composite business key, but this
         // always targets the row by its primary key `id`, so changing them
@@ -87,8 +100,8 @@ public class NonLabourEntryService {
         e.setShift(targetShift);
         e.setFirstSlab(firstSlab);
         e.setSecondSlab(secondSlab);
-        e.setBonusAmount(firstSlab.multiply(new BigDecimal("0.50"))
-            .add(secondSlab.multiply(new BigDecimal("0.75")))
+        e.setBonusAmount(firstSlab.multiply(bonusRateSettingsService.getSlab1Rate())
+            .add(secondSlab.multiply(bonusRateSettingsService.getSlab2Rate()))
             .setScale(2, RoundingMode.HALF_UP));
         return nonLabourEntryRepository.save(e);
     }
@@ -115,6 +128,29 @@ public class NonLabourEntryService {
             throw new IllegalArgumentException(
                 "A record for employee " + empNo + " on " + workDate + " already exists.");
         }
+    }
+
+    /**
+     * Cross-type check: an employee cannot be recorded as LABOUR (manpower_entries)
+     * and NON-LABOUR for the same empNo + work date with an overlapping shift.
+     * 'DN' overlaps with everything since it covers both Day and Night.
+     */
+    private void validateNotAlreadyLabour(Integer empNo, LocalDate workDate, String incomingShift) {
+        List<ManpowerEntry> labourRows = manpowerEntryRepository
+            .findByEmpNoAndDateWorked(empNo, workDate);
+        boolean clash = labourRows.stream()
+            .anyMatch(m -> shiftsOverlap(m.getShift(), incomingShift));
+        if (clash) {
+            throw new IllegalArgumentException(
+                "Employee " + empNo + " is already recorded as LABOUR on " + workDate +
+                " for this shift; the same person cannot also be non-labour on the same " +
+                "date and shift.");
+        }
+    }
+
+    private boolean shiftsOverlap(String a, String b) {
+        if (a == null || b == null) return false;
+        return a.equals(b) || "DN".equals(a) || "DN".equals(b);
     }
 
     public void delete(Long id) {
@@ -175,6 +211,9 @@ public class NonLabourEntryService {
 
         List<NonLabourBonusPayment> savedPayments = new ArrayList<>();
 
+        BigDecimal rate1 = bonusRateSettingsService.getSlab1Rate();
+        BigDecimal rate2 = bonusRateSettingsService.getSlab2Rate();
+
         for (Map.Entry<Integer, List<NonLabourEntry>> group : byEmp.entrySet()) {
             Integer empNo = group.getKey();
             List<NonLabourEntry> entries = group.getValue();
@@ -190,9 +229,9 @@ public class NonLabourEntryService {
             BigDecimal sumSecond = entries.stream()
                 .map(NonLabourEntry::getSecondSlab)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-            BigDecimal slab1 = sumFirst.multiply(new BigDecimal("0.50"))
+            BigDecimal slab1 = sumFirst.multiply(rate1)
                 .setScale(2, RoundingMode.HALF_UP);
-            BigDecimal slab2 = sumSecond.multiply(new BigDecimal("0.75"))
+            BigDecimal slab2 = sumSecond.multiply(rate2)
                 .setScale(2, RoundingMode.HALF_UP);
             BigDecimal grandTotal = slab1.add(slab2).setScale(2, RoundingMode.HALF_UP);
 

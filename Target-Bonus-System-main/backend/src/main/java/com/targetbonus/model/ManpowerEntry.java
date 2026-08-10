@@ -58,6 +58,9 @@ public class ManpowerEntry {
     @Column(name = "processed_at")
     private LocalDateTime processedAt;
 
+    @Column(name = "created_by", length = 100)
+    private String createdBy;
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
@@ -115,4 +118,7 @@ public class ManpowerEntry {
 
     public LocalDateTime getProcessedAt() { return processedAt; }
     public void setProcessedAt(LocalDateTime processedAt) { this.processedAt = processedAt; }
+
+    public String getCreatedBy() { return createdBy; }
+    public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
 }

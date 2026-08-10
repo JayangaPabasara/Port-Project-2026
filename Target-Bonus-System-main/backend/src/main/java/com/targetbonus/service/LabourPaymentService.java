@@ -43,6 +43,8 @@ public class LabourPaymentService {
     private LabourBonusPaymentRepository bonusPaymentRepository;
     @Autowired
     private LabourBonusPaymentDetailRepository bonusDetailRepository;
+    @Autowired
+    private BonusRateSettingsService bonusRateSettingsService;
 
     private static final Map<String, BigDecimal> TARGET_RATES = Map.ofEntries(
             Map.entry("1", new BigDecimal("11")),
@@ -126,8 +128,10 @@ public class LabourPaymentService {
             sumSecond = sumSecond.add(row.getSecond() != null ? row.getSecond() : BigDecimal.ZERO);
         }
 
-        BigDecimal slab1 = sumFirst.multiply(new BigDecimal("0.50"));
-        BigDecimal slab2 = sumSecond.multiply(new BigDecimal("0.75"));
+        BigDecimal rate1 = bonusRateSettingsService.getSlab1Rate();
+        BigDecimal rate2 = bonusRateSettingsService.getSlab2Rate();
+        BigDecimal slab1 = sumFirst.multiply(rate1);
+        BigDecimal slab2 = sumSecond.multiply(rate2);
         BigDecimal grand = slab1.add(slab2).setScale(2, RoundingMode.HALF_UP);
 
         LabourPaymentResult result = new LabourPaymentResult();
@@ -308,6 +312,9 @@ public class LabourPaymentService {
 
         List<LabourBonusPayment> savedPayments = new ArrayList<>();
 
+        BigDecimal rate1 = bonusRateSettingsService.getSlab1Rate();
+        BigDecimal rate2 = bonusRateSettingsService.getSlab2Rate();
+
         for (Integer empNo : empNos) {
             // Get only UNPROCESSED manpower entries for this employee this month
             List<ManpowerEntry> entries =
@@ -347,9 +354,9 @@ public class LabourPaymentService {
             BigDecimal sumSecond = rows.stream()
                 .map(LabourShiftRow::getSecond)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-            BigDecimal slab1 = sumFirst.multiply(new BigDecimal("0.50"))
+            BigDecimal slab1 = sumFirst.multiply(rate1)
                 .setScale(2, RoundingMode.HALF_UP);
-            BigDecimal slab2 = sumSecond.multiply(new BigDecimal("0.75"))
+            BigDecimal slab2 = sumSecond.multiply(rate2)
                 .setScale(2, RoundingMode.HALF_UP);
             BigDecimal grandTotal = slab1.add(slab2)
                 .setScale(2, RoundingMode.HALF_UP);

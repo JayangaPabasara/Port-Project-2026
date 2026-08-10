@@ -45,6 +45,10 @@ api.interceptors.response.use(
         `[Session expired] 401 on ${error.config?.method?.toUpperCase()} ${url}. ` +
         `Clearing session. Server: ${JSON.stringify(error.response?.data)}`
       );
+      // window.location.href below does a full page reload, so an in-memory
+      // toast wouldn't survive — stash the message for the login page to
+      // read on mount instead.
+      sessionStorage.setItem('flashMessage', 'Your session expired. Please sign in again.');
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.location.href = '/login';

@@ -209,7 +209,7 @@ const Navbar = ({ user, onLogout }) => {
               </div>
               <div className="flex items-center gap-3 pl-4 border-l border-white/10">
                 <div className="text-right hidden sm:block">
-                  <p className="text-white text-xs font-bold">{getUserDisplayName()}</p>
+                  <p className="text-white text-xs font-bold">{user?.fullName || user?.username || getUserDisplayName()}</p>
                   <span className="text-[9px] text-emerald-500 font-bold">● ONLINE</span>
                 </div>
                 <button

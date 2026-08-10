@@ -87,7 +87,7 @@ public class PublicDataEntryController {
 
     @GetMapping("/vessel-entries-today")
     public ResponseEntity<List<VesselEntryResponse>> getVesselEntriesToday() {
-        List<VesselEntryResponse> results = vesselEntryService.getEntriesByDate(LocalDate.now()).stream()
+        List<VesselEntryResponse> results = vesselEntryService.getEntriesCreatedToday().stream()
             .map(VesselEntryResponse::fromEntity)
             .collect(Collectors.toList());
         return ResponseEntity.ok(results);

@@ -108,9 +108,11 @@ public class WebSecurityConfig {
 
             // ── Admin dashboard, inquiries, system settings ──────────────
             .requestMatchers("/api/admin/dashboard/**").hasAnyRole("ADMIN", "PAYMENT_OFFICER")
+            .requestMatchers("/api/admin/users/**").hasRole("ADMIN")
             .requestMatchers("/api/inquiries/my").hasRole("DATA_ENTRY")
             .requestMatchers("/api/inquiries/**").authenticated()
             .requestMatchers("/api/system-settings/**").hasAnyRole("ADMIN", "PAYMENT_OFFICER")
+            .requestMatchers("/api/bonus-rates/**").hasRole("ADMIN")
             .requestMatchers("/api/users/**").hasRole("ADMIN")
             .requestMatchers("/api/labour-bonus/**").hasAnyRole("ADMIN", "PAYMENT_OFFICER")
             .requestMatchers("/api/non-labour-bonus/**").hasAnyRole("ADMIN", "PAYMENT_OFFICER")

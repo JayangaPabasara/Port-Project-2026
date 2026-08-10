@@ -36,6 +36,9 @@ public class User {
     @Column(name = "created_at")
     private java.time.LocalDateTime createdAt;
 
+    @Column(name = "enabled", nullable = false)
+    private boolean enabled = true;
+
     public enum Role {
         ADMIN,            // was SUPER_ADMIN — full system access
         PAYMENT_OFFICER,  // was ADMIN — no user management
@@ -75,4 +78,7 @@ public class User {
 
     public java.time.LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(java.time.LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public boolean isEnabled() { return enabled; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
 }

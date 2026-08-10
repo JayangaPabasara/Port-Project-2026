@@ -15,6 +15,14 @@ const RateFile = () => {
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState({ cargoCode: '', cargoDetails: '', target1: '', target2: '' });
   const [currentPage, setCurrentPage] = useState(1);
+
+  // Bonus slab multipliers — admin-editable, applied to the summed First/Second
+  // slab in every labour + non-labour bonus calculation.
+  const [slab1Rate, setSlab1Rate] = useState('');
+  const [slab2Rate, setSlab2Rate] = useState('');
+  const [savingRates, setSavingRates] = useState(false);
+  const [rateError, setRateError] = useState('');
+
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', onConfirm: null,
     variant: 'danger', icon: 'delete', confirmText: 'Delete', cancelText: 'Cancel'
@@ -26,7 +34,35 @@ const RateFile = () => {
   };
   const closeConfirm = () => setConfirmModal((m) => ({ ...m, open: false }));
 
-  useEffect(() => { fetchRates(); }, []);
+  useEffect(() => { fetchRates(); fetchBonusRates(); }, []);
+
+  const fetchBonusRates = async () => {
+    try {
+      const res = await api.get('/api/public/bonus-rates');
+      setSlab1Rate(res.data?.slab1Rate ?? '');
+      setSlab2Rate(res.data?.slab2Rate ?? '');
+    } catch (err) {
+      console.error('Failed to load bonus slab rates:', err);
+      // Do NOT show error for optional preload — degrade gracefully
+    }
+  };
+
+  const handleUpdateRates = async (e) => {
+    e.preventDefault();
+    setRateError('');
+    if (!isAdmin()) { toast.error('Unauthorised'); return; }
+    setSavingRates(true);
+    try {
+      const res = await api.put('/api/bonus-rates', { slab1Rate, slab2Rate });
+      setSlab1Rate(res.data.slab1Rate);
+      setSlab2Rate(res.data.slab2Rate);
+      toast.success('Bonus slab rates updated!');
+    } catch (err) {
+      setRateError(err.response?.data?.error || 'Failed to update slab rates.');
+    } finally {
+      setSavingRates(false);
+    }
+  };
 
   const fetchRates = async () => {
     try {
@@ -124,6 +160,57 @@ const RateFile = () => {
           </h1>
           <p className="text-slate-500 font-medium">Define cargo target rates used for bonus calculation.</p>
         </header>
+
+        {isAdmin() && (
+          <section className="bg-[#0f172a] rounded-3xl p-8 mb-10 border border-slate-800 shadow-2xl">
+            <h2 className="text-xl font-bold mb-2 text-cyan-400 flex items-center gap-2 uppercase tracking-widest text-sm">
+              Bonus Slab Rates
+            </h2>
+            <p className="text-slate-500 text-xs mb-6">
+              Multipliers applied to summed First/Second slabs. Changing these changes all future bonus calculations.
+            </p>
+            <form onSubmit={handleUpdateRates} className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              <div className="space-y-2">
+                <label className="text-[10px] uppercase font-black tracking-widest text-slate-500">First Slab Rate</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={slab1Rate}
+                  onChange={(e) => setSlab1Rate(e.target.value)}
+                  onWheel={(e) => e.currentTarget.blur()}
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none transition-all text-white font-bold"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-[10px] uppercase font-black tracking-widest text-slate-500">Second Slab Rate</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={slab2Rate}
+                  onChange={(e) => setSlab2Rate(e.target.value)}
+                  onWheel={(e) => e.currentTarget.blur()}
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none transition-all text-white font-bold"
+                />
+              </div>
+              <div className="flex items-end gap-3 md:col-span-2">
+                <button
+                  type="submit"
+                  disabled={savingRates}
+                  className="w-fit bg-gradient-to-r from-cyan-500 to-blue-600 px-8 py-2.5 rounded-full font-semibold text-white text-sm tracking-wide shadow-lg shadow-cyan-500/30 hover:shadow-cyan-500/50 hover:-translate-y-0.5 transition-all active:scale-95 disabled:opacity-50"
+                >
+                  {savingRates ? 'Updating...' : 'Update Rates'}
+                </button>
+              </div>
+              {rateError && (
+                <p className="text-xs text-red-400 font-semibold md:col-span-4">{rateError}</p>
+              )}
+            </form>
+          </section>
+        )}
 
         {isAdmin() && (
           <section className="bg-[#0f172a] rounded-3xl p-8 mb-10 border border-slate-800 shadow-2xl">

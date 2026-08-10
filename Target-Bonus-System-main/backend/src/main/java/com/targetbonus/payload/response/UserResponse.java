@@ -9,6 +9,7 @@ public class UserResponse {
     private String userId;
     private String payOffice;
     private User.Role role;
+    private boolean enabled;
 
     public static UserResponse fromEntity(User user) {
         UserResponse r = new UserResponse();
@@ -18,6 +19,7 @@ public class UserResponse {
         r.userId = user.getUserId();
         r.payOffice = user.getPayOffice();
         r.role = user.getRole();
+        r.enabled = user.isEnabled();
         return r;
     }
 
@@ -38,4 +40,7 @@ public class UserResponse {
 
     public User.Role getRole() { return role; }
     public void setRole(User.Role role) { this.role = role; }
+
+    public boolean isEnabled() { return enabled; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
 }

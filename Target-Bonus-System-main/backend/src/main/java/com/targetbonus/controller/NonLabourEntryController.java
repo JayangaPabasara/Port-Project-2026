@@ -7,6 +7,7 @@ import com.targetbonus.payload.response.NonLabourEntryResponse;
 import com.targetbonus.repository.EmployeeRepository;
 import com.targetbonus.service.NonLabourEntryService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -37,6 +38,13 @@ public class NonLabourEntryController {
             return ResponseEntity.ok(NonLabourEntryResponse.fromEntry(saved, emp));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(409).body(Map.of("error", e.getMessage()));
+        } catch (DataIntegrityViolationException e) {
+            // App-layer validateShiftExclusivity passed, but the DB unique
+            // constraint (emp_no, work_date, shift) still rejected the insert
+            // (e.g. a concurrent duplicate save) — surface it as a clean 409
+            // instead of letting it bubble up as an uncaught 500.
+            return ResponseEntity.status(409).body(Map.of(
+                "error", "A record for this employee, date and shift already exists."));
         }
     }
 
@@ -51,6 +59,9 @@ public class NonLabourEntryController {
             return ResponseEntity.ok(NonLabourEntryResponse.fromEntry(saved, emp));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(400).body(Map.of("error", e.getMessage()));
+        } catch (DataIntegrityViolationException e) {
+            return ResponseEntity.status(400).body(Map.of(
+                "error", "A record for this employee, date and shift already exists."));
         }
     }
 

@@ -49,7 +49,7 @@ public class UserController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<User> updateUser(@PathVariable Long id, @Valid @RequestBody User user) {
         return ResponseEntity.ok(
-            userService.updateUser(id, user.getUsername(), user.getPassword(), user.getRole()));
+            userService.updateUser(id, user.getUsername(), user.getPassword(), user.getRole(), user.getFullName()));
     }
 
     @DeleteMapping("/{id}")

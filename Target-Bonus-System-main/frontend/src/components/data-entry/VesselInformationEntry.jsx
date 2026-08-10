@@ -8,6 +8,7 @@ import Pagination from '../layout/Pagination';
 import ExportBar from '../layout/ExportBar';
 import InquireBox from '../layout/InquireBox';
 import { exportTablePDF, exportTableExcel } from '../../utils/exportUtils';
+import { LABEL_CLASS, FIELD_ERROR_CLASS, normalizeHatch, PageKicker } from '../../utils/formStyles';
 
 const PAGE_SIZE = 10;
 
@@ -19,6 +20,38 @@ const shiftBadgeClass = (s) =>
   s === 'D' ? 'bg-blue-500/20 text-blue-400'
     : s === 'N' ? 'bg-purple-500/20 text-purple-400'
       : 'bg-teal-500/20 text-teal-400';
+
+// Word-level "recently typed" suggestions for Cargo Details, backed by
+// localStorage — newest word first, deduped case-insensitively.
+const CARGO_WORDS_KEY = 'vesselCargoDetailsRecentWords';
+const MAX_RECENT_CARGO_WORDS = 30;
+
+const getRecentCargoWords = () => {
+  try {
+    const raw = localStorage.getItem(CARGO_WORDS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveRecentCargoWords = (text) => {
+  const words = (text || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return;
+  let updated = getRecentCargoWords();
+  // Process in reverse so the sentence's left-to-right word order ends up
+  // preserved at the front of the list (most recently typed word first).
+  for (let i = words.length - 1; i >= 0; i--) {
+    const w = words[i];
+    updated = updated.filter((existing) => existing.toLowerCase() !== w.toLowerCase());
+    updated.unshift(w);
+  }
+  updated = updated.slice(0, MAX_RECENT_CARGO_WORDS);
+  try {
+    localStorage.setItem(CARGO_WORDS_KEY, JSON.stringify(updated));
+  } catch { /* storage full/unavailable — ignore */ }
+};
 
 const emptyForm = {
   vesselNo: '',
@@ -36,6 +69,21 @@ const emptyForm = {
   tonnage: '',
 };
 
+// tonnage/detention have their own dedicated validators (range + required),
+// so they're excluded here to avoid two error stores for the same field.
+const REQUIRED_FIELDS = [
+  'vesselNo', 'gangHatchNo', 'shift', 'shiftLetter', 'dateWorked',
+  'vesselName', 'workPoint', 'actualStartTime', 'actualStopTime',
+  'cargoCode', 'cargoDetails',
+];
+
+const FIELD_LABELS = {
+  vesselNo: 'Vessel No', gangHatchNo: 'Gang/Hatch No', shift: 'Shift',
+  shiftLetter: 'Shift Letter', dateWorked: 'Date Worked', vesselName: 'Vessel Name',
+  workPoint: 'Work Point', actualStartTime: 'Actual Start Time',
+  actualStopTime: 'Actual Stop Time', cargoCode: 'Cargo Code', cargoDetails: 'Cargo Details',
+};
+
 const VesselInformationEntry = () => {
   const { user } = useCurrentUser();
   const [form, setForm] = useState(emptyForm);
@@ -45,6 +93,7 @@ const VesselInformationEntry = () => {
   const [loading, setLoading] = useState(true);
   const [tonnageError, setTonnageError] = useState('');
   const [detentionError, setDetentionError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const [viewMode, setViewMode] = useState('today');
   const [rangeFrom, setRangeFrom] = useState('');
@@ -57,6 +106,8 @@ const VesselInformationEntry = () => {
   const [newOffice, setNewOffice] = useState('');
   const [officeError, setOfficeError] = useState('');
   const vesselNameDebounceRef = useRef(null);
+  const [cargoSuggestions, setCargoSuggestions] = useState([]);
+  const [showCargoSuggestions, setShowCargoSuggestions] = useState(false);
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', onConfirm: null,
     variant: 'danger', icon: 'delete', confirmText: 'Delete', cancelText: 'Cancel'
@@ -170,6 +221,53 @@ const VesselInformationEntry = () => {
 
   const handleChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    clearFieldError(field);
+  };
+
+  const clearFieldError = (field) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const validateRequiredFields = () => {
+    const errors = {};
+    REQUIRED_FIELDS.forEach((f) => {
+      const v = form[f];
+      if (v === null || v === undefined || String(v).trim() === '') {
+        errors[f] = `${FIELD_LABELS[f]} is required.`;
+      }
+    });
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  const handleCargoDetailsChange = (value) => {
+    handleChange('cargoDetails', value);
+    const currentWord = value.split(/\s+/).pop();
+    if (!currentWord) {
+      setCargoSuggestions([]);
+      setShowCargoSuggestions(false);
+      return;
+    }
+    const matches = getRecentCargoWords()
+      .filter((w) =>
+        w.toLowerCase().startsWith(currentWord.toLowerCase()) &&
+        w.toLowerCase() !== currentWord.toLowerCase())
+      .slice(0, 6);
+    setCargoSuggestions(matches);
+    setShowCargoSuggestions(matches.length > 0);
+  };
+
+  const selectCargoSuggestion = (word) => {
+    const parts = form.cargoDetails.split(/\s+/);
+    parts[parts.length - 1] = word;
+    handleChange('cargoDetails', parts.join(' ') + ' ');
+    setCargoSuggestions([]);
+    setShowCargoSuggestions(false);
   };
 
   const handleCargoCodeChange = (value) => {
@@ -179,6 +277,8 @@ const VesselInformationEntry = () => {
       cargoCode: value,
       cargoDetails: rate ? rate.cargoDetails : prev.cargoDetails,
     }));
+    clearFieldError('cargoCode');
+    if (rate) clearFieldError('cargoDetails');
   };
 
   const SHIFT_TIMES = {
@@ -198,6 +298,9 @@ const VesselInformationEntry = () => {
         actualStopTime:  times.actualStopTime,
       };
     });
+    clearFieldError('shift');
+    clearFieldError('actualStartTime');
+    clearFieldError('actualStopTime');
   };
 
   const fetchVesselName = async (vesselNo) => {
@@ -221,6 +324,7 @@ const VesselInformationEntry = () => {
     setOfficeError('');
     setTonnageError('');
     setDetentionError('');
+    setFieldErrors({});
   };
 
   const handleEdit = (entry) => {
@@ -252,6 +356,7 @@ const VesselInformationEntry = () => {
     setOfficeError('');
     setTonnageError('');
     setDetentionError('');
+    setFieldErrors({});
   };
 
   const isDuplicate = () =>
@@ -259,7 +364,7 @@ const VesselInformationEntry = () => {
       (e) =>
         e.id !== editingId &&
         e.vesselNo === form.vesselNo.trim() &&
-        e.gangHatchNo === form.gangHatchNo.trim() &&
+        e.gangHatchNo === normalizeHatch(form.gangHatchNo.trim()) &&
         e.dateWorked === form.dateWorked &&
         e.shift === form.shift &&
         (e.shiftLetter || 'A') === form.shiftLetter
@@ -277,11 +382,11 @@ const VesselInformationEntry = () => {
 
   const validateDetention = (value) => {
     if (value === '') {
-      setDetentionError('');
-      return true;
+      setDetentionError('Detention is required.');
+      return false;
     }
     const n = parseInt(value, 10);
-    if (Number.isFinite(n) && n < 0) {
+    if (!Number.isFinite(n) || n < 0) {
       setDetentionError('Detention cannot be negative.');
       return false;
     }
@@ -297,14 +402,11 @@ const VesselInformationEntry = () => {
       return;
     }
 
-    if (!form.vesselNo.trim() || !form.gangHatchNo.trim() || !form.dateWorked || !form.shift) {
-      toast.error('Vessel No, Gang/Hatch No, Date Worked and Shift are required.');
-      return;
-    }
-
+    const requiredOk = validateRequiredFields();
     const tonnageOk = validateTonnage(form.tonnage);
     const detentionOk = validateDetention(form.detention);
-    if (!tonnageOk || !detentionOk) {
+    if (!requiredOk || !tonnageOk || !detentionOk) {
+      toast.error('Please fill in all required fields.');
       return;
     }
 
@@ -315,7 +417,7 @@ const VesselInformationEntry = () => {
 
     const payload = {
       vesselNo: form.vesselNo.trim(),
-      gangHatchNo: form.gangHatchNo.trim(),
+      gangHatchNo: normalizeHatch(form.gangHatchNo.trim()),
       dateWorked: form.dateWorked,
       shift: form.shift,
       shiftLetter: form.shiftLetter,
@@ -338,10 +440,15 @@ const VesselInformationEntry = () => {
         await api.post('/api/vessel-entries', payload);
         toast.success('Vessel entry added successfully!');
       }
+      saveRecentCargoWords(form.cargoDetails);
       resetForm();
       refreshEntries();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to save vessel entry.');
+      const data = err.response?.data;
+      if (data?.fields) {
+        setFieldErrors((prev) => ({ ...prev, ...data.fields }));
+      }
+      toast.error(data?.error || data?.message || 'Failed to save vessel entry.');
     }
   };
 
@@ -366,10 +473,11 @@ const VesselInformationEntry = () => {
   };
 
   // Client-side only — never sent to the export request.
-  const filteredEntries = searchTerm.trim()
+  const filteredEntries = (searchTerm.trim()
     ? entries.filter((e) =>
         (e.vesselNo || '').toLowerCase().includes(searchTerm.trim().toLowerCase()))
-    : entries;
+    : entries
+  ).slice().sort((a, b) => (a.dateWorked || '').localeCompare(b.dateWorked || ''));
 
   const pagedEntries = filteredEntries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
@@ -377,6 +485,7 @@ const VesselInformationEntry = () => {
     <div className="min-h-screen bg-[#020617] text-slate-300">
       <div className="max-w-7xl mx-auto px-4 py-12">
         <header className="mb-10">
+          <PageKicker />
           <h1 className="text-4xl font-black uppercase italic text-white tracking-tighter">
             Vessel{' '}
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">
@@ -402,9 +511,9 @@ const VesselInformationEntry = () => {
             {/* Row 1: Vessel No, Hatch, Shift */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Vessel No. *</label>
+                <label className={LABEL_CLASS}>Vessel No. *</label>
                 <input
-                  type="text" maxLength={7} value={form.vesselNo}
+                  type="text" maxLength={7} value={form.vesselNo} required
                   onChange={(e) => {
                     handleChange('vesselNo', e.target.value);
                     // Clear existing timeout
@@ -419,21 +528,27 @@ const VesselInformationEntry = () => {
                   placeholder="e.g. 25-4419"
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
+                {fieldErrors.vesselNo && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.vesselNo}</p>
+                )}
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Gang/Hatch No *</label>
+                <label className={LABEL_CLASS}>Gang/Hatch No *</label>
                 <input
-                  type="text" maxLength={10} value={form.gangHatchNo}
+                  type="text" maxLength={10} value={form.gangHatchNo} required
                   onChange={(e) => handleChange('gangHatchNo', e.target.value)}
                   placeholder="e.g. 04"
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
+                {fieldErrors.gangHatchNo && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.gangHatchNo}</p>
+                )}
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Shift *</label>
+                <label className={LABEL_CLASS}>Shift *</label>
                 <div className="grid grid-cols-2 gap-3">
                   <select
-                    value={form.shift}
+                    value={form.shift} required
                     onChange={(e) => handleShiftChange(e.target.value)}
                     className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
                   >
@@ -442,7 +557,7 @@ const VesselInformationEntry = () => {
                     <option value="DN">Day & Night</option>
                   </select>
                   <select
-                    value={form.shiftLetter}
+                    value={form.shiftLetter} required
                     onChange={(e) => handleChange('shiftLetter', e.target.value)}
                     className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
                   >
@@ -453,34 +568,43 @@ const VesselInformationEntry = () => {
                 <span className="text-slate-500 text-xs font-bold mt-2 block">
                   → {form.shiftLetter}-{shiftLabel(form.shift)}
                 </span>
+                {(fieldErrors.shift || fieldErrors.shiftLetter) && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.shift || fieldErrors.shiftLetter}</p>
+                )}
               </div>
             </div>
 
             {/* Row 2: Date, Vessel Name, Work Point */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Date Worked * (mm/dd/yyyy)</label>
+                <label className={LABEL_CLASS}>Date Worked * (mm/dd/yyyy)</label>
                 <input
-                  type="date" value={form.dateWorked}
+                  type="date" value={form.dateWorked} required
                   onChange={(e) => handleChange('dateWorked', e.target.value)}
                   max={new Date().toISOString().split('T')[0]}
                   style={{ colorScheme: 'dark' }}
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
                 />
+                {fieldErrors.dateWorked && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.dateWorked}</p>
+                )}
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Vessel Name</label>
+                <label className={LABEL_CLASS}>Vessel Name *</label>
                 <input
-                  type="text" maxLength={20} value={form.vesselName}
+                  type="text" maxLength={20} value={form.vesselName} required
                   onChange={(e) => handleChange('vesselName', e.target.value)}
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
+                {fieldErrors.vesselName && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.vesselName}</p>
+                )}
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Work Point</label>
+                <label className={LABEL_CLASS}>Work Point *</label>
                 <div className="flex items-center gap-2">
                   <select
-                    value={form.workPoint}
+                    value={form.workPoint} required
                     onChange={(e) => handleChange('workPoint', e.target.value)}
                     className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                   >
@@ -516,7 +640,10 @@ const VesselInformationEntry = () => {
                   </div>
                 )}
                 {officeError && (
-                  <p className="text-xs text-red-400 font-semibold mt-1">{officeError}</p>
+                  <p className={FIELD_ERROR_CLASS}>{officeError}</p>
+                )}
+                {!officeError && fieldErrors.workPoint && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.workPoint}</p>
                 )}
               </div>
             </div>
@@ -524,46 +651,41 @@ const VesselInformationEntry = () => {
             {/* Row 3: Start Time, Stop Time */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Actual Start Time</label>
+                <label className={LABEL_CLASS}>
+                  Actual Start Time * {form.actualStartTime ? `(${form.actualStartTime})` : ''}
+                </label>
                 <input
-                  type="time" value={form.actualStartTime}
+                  type="time" value={form.actualStartTime} required
                   onChange={(e) => handleChange('actualStartTime', e.target.value)}
                   style={{ colorScheme: 'dark' }}
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
+                {fieldErrors.actualStartTime && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.actualStartTime}</p>
+                )}
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Actual Stop Time</label>
+                <label className={LABEL_CLASS}>
+                  Actual Stop Time * {form.actualStopTime ? `(${form.actualStopTime})` : ''}
+                </label>
                 <input
-                  type="time" value={form.actualStopTime}
+                  type="time" value={form.actualStopTime} required
                   onChange={(e) => handleChange('actualStopTime', e.target.value)}
                   style={{ colorScheme: 'dark' }}
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
+                {fieldErrors.actualStopTime && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.actualStopTime}</p>
+                )}
               </div>
             </div>
 
-            {/* Row 4: Detention, Cargo Code, Cargo Details */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {/* Row 4: Cargo Code, Cargo Details */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Detention</label>
-                <input
-                  type="number" min="0" value={form.detention}
-                  onChange={(e) => { handleChange('detention', e.target.value); if (detentionError) validateDetention(e.target.value); }}
-                  onBlur={(e) => validateDetention(e.target.value)}
-                  onWheel={(e) => e.currentTarget.blur()}
-                  placeholder="e.g. 30, 230, 4"
-                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
-                />
-                <p className="text-[10px] text-slate-500 mt-1">30=30min | 230=2h30m | 4=4hrs</p>
-                {detentionError && (
-                  <p className="text-[10px] text-red-400 mt-1">{detentionError}</p>
-                )}
-              </div>
-              <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Cargo Code</label>
+                <label className={LABEL_CLASS}>Cargo Code *</label>
                 <select
-                  value={form.cargoCode}
+                  value={form.cargoCode} required
                   onChange={(e) => handleCargoCodeChange(e.target.value)}
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 >
@@ -574,23 +696,47 @@ const VesselInformationEntry = () => {
                     </option>
                   ))}
                 </select>
+                {fieldErrors.cargoCode && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.cargoCode}</p>
+                )}
               </div>
-              <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Cargo Details</label>
+              <div className="relative">
+                <label className={LABEL_CLASS}>Cargo Details *</label>
                 <input
-                  type="text" maxLength={20} value={form.cargoDetails}
-                  onChange={(e) => handleChange('cargoDetails', e.target.value)}
+                  type="text" maxLength={20} value={form.cargoDetails} required
+                  onChange={(e) => handleCargoDetailsChange(e.target.value)}
+                  onFocus={() => cargoSuggestions.length > 0 && setShowCargoSuggestions(true)}
+                  onBlur={() => setShowCargoSuggestions(false)}
+                  autoComplete="off"
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
+                {fieldErrors.cargoDetails && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.cargoDetails}</p>
+                )}
+                {showCargoSuggestions && cargoSuggestions.length > 0 && (
+                  <div className="absolute z-20 mt-1 w-full max-h-48 overflow-y-auto bg-[#0f172a] border border-slate-700 rounded-xl shadow-2xl">
+                    {cargoSuggestions.map((word) => (
+                      <button
+                        type="button"
+                        key={word}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => selectCargoSuggestion(word)}
+                        className="w-full text-left px-4 py-2 hover:bg-slate-800 transition-all border-b border-slate-800 last:border-b-0 text-sm text-white"
+                      >
+                        {word}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Row 5: Tonnage */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {/* Row 5: Tonnage, Detention */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
-                <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Tonnage (Tons)</label>
+                <label className={LABEL_CLASS}>Tonnage (Tons) *</label>
                 <input
-                  type="number" step="0.01" min="0" value={form.tonnage}
+                  type="number" step="0.01" min="0" value={form.tonnage} required
                   onChange={(e) => { handleChange('tonnage', e.target.value); if (tonnageError) validateTonnage(e.target.value); }}
                   onBlur={(e) => validateTonnage(e.target.value)}
                   onWheel={(e) => e.currentTarget.blur()}
@@ -598,7 +744,21 @@ const VesselInformationEntry = () => {
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
                 />
                 {tonnageError && (
-                  <p className="text-[10px] text-red-400 mt-1">{tonnageError}</p>
+                  <p className={FIELD_ERROR_CLASS}>{tonnageError}</p>
+                )}
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Detention * (30=30min | 230=2h30m | 4=4hrs)</label>
+                <input
+                  type="number" min="0" value={form.detention} required
+                  onChange={(e) => { handleChange('detention', e.target.value); if (detentionError) validateDetention(e.target.value); }}
+                  onBlur={(e) => validateDetention(e.target.value)}
+                  onWheel={(e) => e.currentTarget.blur()}
+                  placeholder="e.g. 30, 230, 4"
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
+                />
+                {detentionError && (
+                  <p className={FIELD_ERROR_CLASS}>{detentionError}</p>
                 )}
               </div>
             </div>
@@ -656,6 +816,7 @@ const VesselInformationEntry = () => {
         {viewMode === 'month' && (
           <InquireBox>
             <ExportBar
+              layout="grid"
               label="Export Vessel Records"
               from={rangeFrom}
               to={rangeTo}
@@ -695,11 +856,6 @@ const VesselInformationEntry = () => {
                 } catch (e) { console.error(e); }
               }}
             />
-            {!rangeFrom && !rangeTo && (
-              <p className="text-[11px] text-amber-400/80 mt-3">
-                Select a From and To date to load records for that range.
-              </p>
-            )}
           </InquireBox>
         )}
 
@@ -716,7 +872,7 @@ const VesselInformationEntry = () => {
                 <tr>
                   <th className="px-6 py-4">Vessel No</th>
                   <th className="px-6 py-4">Hatch</th>
-                  <th className="px-6 py-4">Date</th>
+                  <th className="px-6 py-4">Work Date</th>
                   <th className="px-6 py-4">Shift</th>
                   <th className="px-6 py-4">Vessel Name</th>
                   <th className="px-6 py-4">Work Point</th>

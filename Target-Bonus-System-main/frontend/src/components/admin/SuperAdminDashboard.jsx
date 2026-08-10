@@ -1,19 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
-import { UserPlus, UserCog, Trash2, Edit3, X, Eye, EyeOff, Copy, Check, ShieldCheck } from 'lucide-react';
+import useCurrentUser from '../../utils/useCurrentUser';
+import { UserPlus, UserCog, Trash2, Edit3, X, Eye, EyeOff, Copy, Check, ShieldCheck, ShieldOff } from 'lucide-react';
 import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
 
 const PAGE_SIZE = 10;
 
 const SuperAdminDashboard = () => {
+  const { user: currentUser } = useCurrentUser();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [openDialog, setOpenDialog] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
-  const [formData, setFormData] = useState({ username: '', password: '', role: 'DATA_ENTRY' });
+  const [formData, setFormData] = useState({ username: '', password: '', role: 'PAYMENT_OFFICER', fullName: '' });
   const [currentPage, setCurrentPage] = useState(1);
+  const [togglingId, setTogglingId] = useState(null);
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', onConfirm: null,
     variant: 'danger', icon: 'delete', confirmText: 'Delete', cancelText: 'Cancel'
@@ -52,7 +55,7 @@ const SuperAdminDashboard = () => {
     e.preventDefault();
     try {
       if (editingUser) {
-        const updateData = { username: formData.username, role: formData.role };
+        const updateData = { username: formData.username, role: formData.role, fullName: formData.fullName };
         if (formData.password) updateData.password = formData.password;
         await api.put(`/api/users/${editingUser.id}`, updateData);
         toast.success('Updated successfully');
@@ -62,6 +65,20 @@ const SuperAdminDashboard = () => {
       }
       setOpenDialog(false); fetchUsers();
     } catch (err) { toast.error(err.response?.data?.message || 'Transaction failed'); }
+  };
+
+  const handleToggleAccess = async (u) => {
+    const nextEnabled = !u.enabled;
+    setTogglingId(u.id);
+    try {
+      await api.put(`/api/admin/users/${u.id}/access`, { enabled: nextEnabled });
+      toast.success(nextEnabled ? 'Access granted.' : 'Access denied.');
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.response?.data?.message || 'Failed to update access.');
+    } finally {
+      setTogglingId(null);
+    }
   };
 
   const handleDelete = (id) => {
@@ -139,11 +156,11 @@ const SuperAdminDashboard = () => {
         <header className="mb-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div>
             <h1 className="text-4xl font-black text-white italic uppercase tracking-tighter">
-              Identity <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">Management</span>
+              User <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">Management</span>
             </h1>
             <p className="text-slate-500 font-medium">Control system access and manage administrative credentials.</p>
           </div>
-          <button onClick={() => { setEditingUser(null); setFormData({ username: '', password: '', role: 'DATA_ENTRY' }); setOpenDialog(true); }}
+          <button onClick={() => { setEditingUser(null); setFormData({ username: '', password: '', role: 'PAYMENT_OFFICER', fullName: '' }); setOpenDialog(true); }}
             className="w-fit bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-2.5 rounded-full font-semibold text-white text-xs tracking-wide shadow-lg hover:-translate-y-0.5 transition-all active:scale-95 flex items-center gap-2">
             <UserPlus size={18} /> Register New User
           </button>
@@ -279,11 +296,15 @@ const SuperAdminDashboard = () => {
                   <th className="px-8 py-4">User ID</th>
                   <th className="px-8 py-4">Role</th>
                   <th className="px-8 py-4">Pay Office</th>
+                  <th className="px-8 py-4">Status</th>
                   <th className="px-8 py-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/50">
-                {pagedUsers.map((u) => (
+                {pagedUsers.map((u) => {
+                  const isSelf = currentUser?.id != null && currentUser.id === u.id;
+                  const canToggleAccess = u.role !== 'ADMIN' && !isSelf;
+                  return (
                   <tr key={u.id} className="hover:bg-white/5 transition-colors group">
                     <td className="px-8 py-5 font-mono text-xs text-slate-500">#{u.id}</td>
                     <td className="px-8 py-5 text-sm text-slate-300">{u.fullName || '—'}</td>
@@ -296,14 +317,36 @@ const SuperAdminDashboard = () => {
                     <td className="px-8 py-5 text-sm text-slate-400 font-mono">{u.userId || '—'}</td>
                     <td className="px-8 py-5"><span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${roleBadge(u.role)}`}>{u.role}</span></td>
                     <td className="px-8 py-5 text-sm text-slate-400">{u.payOffice || '—'}</td>
+                    <td className="px-8 py-5">
+                      <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${
+                        u.enabled
+                          ? 'text-green-400 bg-green-500/10 border-green-500/20'
+                          : 'text-slate-500 bg-slate-500/10 border-slate-600/40'
+                      }`}>
+                        {u.enabled ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
                     <td className="px-8 py-5 text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <button onClick={() => { setEditingUser(u); setFormData({ username: u.username, password: '', role: u.role }); setOpenDialog(true); }} className="p-2 text-cyan-400 hover:bg-cyan-500/10 rounded-lg transition-all active:scale-90" title="Edit"><Edit3 size={16} /></button>
+                        {canToggleAccess && (
+                          <button
+                            onClick={() => handleToggleAccess(u)}
+                            disabled={togglingId === u.id}
+                            className={`p-2 rounded-lg transition-all active:scale-90 disabled:opacity-40 ${
+                              u.enabled ? 'text-amber-400 hover:bg-amber-500/10' : 'text-green-400 hover:bg-green-500/10'
+                            }`}
+                            title={u.enabled ? 'Deny Access' : 'Grant Access'}
+                          >
+                            {u.enabled ? <ShieldOff size={16} /> : <ShieldCheck size={16} />}
+                          </button>
+                        )}
+                        <button onClick={() => { setEditingUser(u); setFormData({ username: u.username, password: '', role: u.role, fullName: u.fullName || '' }); setOpenDialog(true); }} className="p-2 text-cyan-400 hover:bg-cyan-500/10 rounded-lg transition-all active:scale-90" title="Edit"><Edit3 size={16} /></button>
                         {u.role !== 'ADMIN' && <button onClick={() => handleDelete(u.id)} className="p-2 text-red-500 hover:bg-red-500/10 rounded-lg transition-all active:scale-90" title="Delete"><Trash2 size={16} /></button>}
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             <Pagination
@@ -328,6 +371,10 @@ const SuperAdminDashboard = () => {
             </div>
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest ml-1">Name</label>
+                <input required value={formData.fullName} onChange={(e) => setFormData({ ...formData, fullName: e.target.value })} className="w-full bg-[#020617] border border-slate-700 rounded-2xl px-5 py-4 focus:border-cyan-500 outline-none text-white font-bold" />
+              </div>
+              <div className="space-y-2">
                 <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest ml-1">Username</label>
                 <input required value={formData.username} onChange={(e) => setFormData({ ...formData, username: e.target.value })} className="w-full bg-[#020617] border border-slate-700 rounded-2xl px-5 py-4 focus:border-cyan-500 outline-none text-white font-bold" />
               </div>
@@ -338,7 +385,6 @@ const SuperAdminDashboard = () => {
               <div className="space-y-2">
                 <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest ml-1">Role</label>
                 <select value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value })} className="w-full bg-[#020617] border border-slate-700 rounded-2xl px-5 py-4 focus:border-cyan-500 outline-none text-slate-400 font-black">
-                  <option value="DATA_ENTRY">DATA_ENTRY</option>
                   <option value="PAYMENT_OFFICER">PAYMENT_OFFICER</option>
                   <option value="ADMIN">ADMIN</option>
                 </select>

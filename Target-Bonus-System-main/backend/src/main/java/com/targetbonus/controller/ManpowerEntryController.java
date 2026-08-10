@@ -12,6 +12,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -29,6 +30,11 @@ public class ManpowerEntryController {
     @Autowired
     private EmployeeRepository employeeRepository;
 
+    private String currentUsername() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return (auth != null && auth.getName() != null) ? auth.getName() : "system";
+    }
+
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN','PAYMENT_OFFICER','DATA_ENTRY')")
     public ResponseEntity<?> createEntry(@RequestBody ManpowerEntryRequest request) {
@@ -45,6 +51,7 @@ public class ManpowerEntryController {
             entry.setShiftLetter(request.getShiftLetter() != null ? request.getShiftLetter() : "A");
             entry.setEmpNo(request.getEmpNo());
             entry.setComputerNo(request.getComputerNo());
+            entry.setCreatedBy(currentUsername());
             // If token not provided, prefer the employee's service token from master file
             if (request.getTokenNo() != null && !request.getTokenNo().isBlank()) {
                 entry.setTokenNo(request.getTokenNo());
@@ -93,6 +100,8 @@ public class ManpowerEntryController {
                 throw new IllegalArgumentException("Employee not found: " + request.getEmpNo());
             }
 
+            // createdBy is intentionally left untouched here — it reflects
+            // the original enterer and must not be overwritten on update.
             entry.setEmpNo(request.getEmpNo());
             entry.setComputerNo(request.getComputerNo());
             entry.setTokenNo(request.getTokenNo());

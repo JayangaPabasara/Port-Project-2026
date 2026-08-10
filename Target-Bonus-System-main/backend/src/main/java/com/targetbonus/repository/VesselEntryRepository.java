@@ -37,6 +37,9 @@ public interface VesselEntryRepository extends JpaRepository<VesselEntry, Long> 
     @Query("SELECT v FROM VesselEntry v WHERE MONTH(v.createdAt) = :month AND YEAR(v.createdAt) = :year ORDER BY v.createdAt ASC, v.dateWorked ASC")
     List<VesselEntry> findByCreatedMonthAndYear(@Param("month") int month, @Param("year") int year);
 
+    @Query("SELECT v FROM VesselEntry v WHERE v.createdAt >= :start AND v.createdAt < :end ORDER BY v.createdAt ASC, v.dateWorked ASC")
+    List<VesselEntry> findByCreatedAtBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
     Optional<VesselEntry> findByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndShiftLetter(
         String vesselNo, String gangHatchNo, LocalDate dateWorked, String shift, String shiftLetter);
 

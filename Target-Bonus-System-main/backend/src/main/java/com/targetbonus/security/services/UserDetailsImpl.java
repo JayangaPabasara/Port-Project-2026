@@ -21,17 +21,23 @@ public class UserDetailsImpl implements UserDetails {
 
   private String email;
 
+  private String fullName;
+
   @JsonIgnore
   private String password;
 
+  private boolean enabled;
+
   private Collection<? extends GrantedAuthority> authorities;
 
-  public UserDetailsImpl(Long id, String username, String email, String password,
-      Collection<? extends GrantedAuthority> authorities) {
+  public UserDetailsImpl(Long id, String username, String email, String fullName, String password,
+      boolean enabled, Collection<? extends GrantedAuthority> authorities) {
     this.id = id;
     this.username = username;
     this.email = email;
+    this.fullName = fullName;
     this.password = password;
+    this.enabled = enabled;
     this.authorities = authorities;
   }
 
@@ -43,8 +49,14 @@ public class UserDetailsImpl implements UserDetails {
         user.getId(),
         user.getUsername(),
         user.getUsername(),
+        user.getFullName(),
         user.getPassword(),
+        user.isEnabled(),
         authorities);
+  }
+
+  public String getFullName() {
+    return fullName;
   }
 
   @Override
@@ -87,7 +99,7 @@ public class UserDetailsImpl implements UserDetails {
 
   @Override
   public boolean isEnabled() {
-    return true;
+    return enabled;
   }
 
   @Override

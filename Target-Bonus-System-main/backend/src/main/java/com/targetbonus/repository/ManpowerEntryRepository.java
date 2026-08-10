@@ -27,6 +27,10 @@ public interface ManpowerEntryRepository extends JpaRepository<ManpowerEntry, Lo
 
     List<ManpowerEntry> findByDateWorked(LocalDate dateWorked);
 
+    // ── Cross-type (labour vs non-labour) same-shift check — see
+    // ManpowerEntryService.createEntry / NonLabourEntryService.create ────────
+    List<ManpowerEntry> findByEmpNoAndDateWorked(Integer empNo, LocalDate dateWorked);
+
     boolean existsByVesselNoAndGangHatchNoAndDateWorkedAndShiftAndEmpNo(
         String vesselNo, String gangHatchNo, LocalDate dateWorked, String shift, Integer empNo);
 

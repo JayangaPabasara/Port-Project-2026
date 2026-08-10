@@ -10,8 +10,10 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
+import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
@@ -26,9 +28,14 @@ public class VesselEntryController {
     @Autowired
     private VesselEntryService vesselEntryService;
 
+    private String currentUsername() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return (auth != null && auth.getName() != null) ? auth.getName() : "system";
+    }
+
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN','PAYMENT_OFFICER','DATA_ENTRY')")
-    public ResponseEntity<?> createEntry(@RequestBody VesselEntryRequest request) {
+    public ResponseEntity<?> createEntry(@Valid @RequestBody VesselEntryRequest request) {
         try {
             VesselEntry entry = new VesselEntry();
             entry.setVesselNo(request.getVesselNo());
@@ -44,6 +51,7 @@ public class VesselEntryController {
             entry.setCargoCode(request.getCargoCode());
             entry.setCargoDetails(request.getCargoDetails());
             entry.setTonnage(request.getTonnage());
+            entry.setCreatedBy(currentUsername());
 
             VesselEntry saved = vesselEntryService.createEntry(entry);
             return ResponseEntity.status(HttpStatus.CREATED).body(VesselEntryResponse.fromEntity(saved));
@@ -72,10 +80,13 @@ public class VesselEntryController {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN','PAYMENT_OFFICER','DATA_ENTRY')")
-    public ResponseEntity<?> updateEntry(@PathVariable Long id, @RequestBody VesselEntryRequest request) {
+    public ResponseEntity<?> updateEntry(@PathVariable Long id, @Valid @RequestBody VesselEntryRequest request) {
         try {
             VesselEntry entry = vesselEntryService.getEntryById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Vessel entry not found: " + id));
+
+            // createdBy is intentionally left untouched here — it reflects
+            // the original enterer and must not be overwritten on update.
 
             // vesselNo/gangHatchNo/dateWorked/shift feed the record's composite
             // business key, but the update below always targets the row by its

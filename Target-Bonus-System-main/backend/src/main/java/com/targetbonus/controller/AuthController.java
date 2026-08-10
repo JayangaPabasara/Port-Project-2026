@@ -9,7 +9,6 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,9 +39,6 @@ public class AuthController {
     UserService userService;
 
     @Autowired
-    PasswordEncoder encoder;
-
-    @Autowired
     JwtUtils jwtUtils;
 
     @PostMapping("/signin")
@@ -62,7 +58,13 @@ public class AuthController {
             return ResponseEntity.ok(new JwtResponse(jwt,
                     userDetails.getId(),
                     userDetails.getUsername(),
+                    userDetails.getFullName(),
                     roles));
+        } catch (org.springframework.security.authentication.DisabledException e) {
+            // Distinct from bad-credentials so the frontend can message it
+            // clearly instead of treating it as a normal session-expiry logout.
+            return ResponseEntity.status(403)
+                    .body(new MessageResponse("Your account is inactive. Contact the administrator."));
         } catch (org.springframework.security.authentication.BadCredentialsException e) {
             return ResponseEntity.status(401)
                     .body(new MessageResponse("Error: Invalid username or password!"));
@@ -81,10 +83,19 @@ public class AuthController {
                     .body(new MessageResponse("Error: Username is already taken!"));
         }
 
-        // Create new user's account
+        String role = signUpRequest.getRole();
+        if (role == null || (!role.equals("ADMIN") && !role.equals("PAYMENT_OFFICER"))) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(new MessageResponse("Only ADMIN or PAYMENT_OFFICER can be registered here."));
+        }
+
+        // Create new user's account — createUser encodes the password itself,
+        // so pass it raw here (do not pre-encode).
         User user = userService.createUser(signUpRequest.getUsername(),
-                encoder.encode(signUpRequest.getPassword()),
-                User.Role.valueOf(signUpRequest.getRole()));
+                signUpRequest.getPassword(),
+                User.Role.valueOf(role),
+                signUpRequest.getFullName());
 
         return ResponseEntity.ok(new MessageResponse("User registered successfully!"));
     }

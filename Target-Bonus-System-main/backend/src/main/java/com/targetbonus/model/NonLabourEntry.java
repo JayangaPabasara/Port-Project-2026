@@ -3,7 +3,6 @@ package com.targetbonus.model;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -59,14 +58,14 @@ public class NonLabourEntry {
 
     public NonLabourEntry() {}
 
+    // bonusAmount is no longer computed here — an @Entity can't @Autowired the
+    // rate-lookup service, and the multipliers are now admin-editable via
+    // BonusRateSettingsService. NonLabourEntryService.create() sets
+    // bonusAmount using the current rates before saving, so this stays in
+    // sync with the editable rates instead of a stale hard-coded value.
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
-        if (firstSlab != null && secondSlab != null) {
-            bonusAmount = firstSlab.multiply(new BigDecimal("0.50"))
-                .add(secondSlab.multiply(new BigDecimal("0.75")))
-                .setScale(2, RoundingMode.HALF_UP);
-        }
     }
 
     public Long getId() { return id; }
