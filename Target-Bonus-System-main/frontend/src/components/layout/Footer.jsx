@@ -1,4 +1,12 @@
 import React from 'react';
+import { Mail } from 'lucide-react';
+
+const DEVELOPERS = [
+  { name: 'Jayanga Pabasara', email: 'jayangapabasara71@gmai.com' },
+  { name: 'Anjana Sakuntha', email: 'ashakuntha@gmai.com' },
+  { name: 'Dhanushka Lakshitha', email: 'dhanushkal0403@gmai.com' },
+  { name: 'Tharindu', email: 'tharindunanayakkara678@gmail.com' },
+];
 
 const Footer = () => (
   <footer className="bg-[#020617] border-t border-slate-800 text-slate-300 mt-16 relative z-50">
@@ -26,6 +34,24 @@ const Footer = () => (
             <li><a href="/master-files/rate-file" className="text-slate-500 hover:text-white hover:pl-2 transition-all duration-300">Rate File</a></li>
             <li><a href="/bonus/daily" className="text-slate-500 hover:text-white hover:pl-2 transition-all duration-300">Bonus Entry</a></li>
             <li><a href="/bonus/report" className="text-slate-500 hover:text-white hover:pl-2 transition-all duration-300">Reports</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 className="text-sm font-black text-cyan-400 uppercase tracking-widest mb-6">Developer Team</h4>
+          <ul className="space-y-4 text-sm font-medium">
+            {DEVELOPERS.map((dev) => (
+              <li key={dev.email}>
+                <p className="text-slate-300">{dev.name}</p>
+                <a
+                  href={`mailto:${dev.email}`}
+                  className="flex items-center gap-1.5 text-slate-500 hover:text-white transition-colors"
+                >
+                  <Mail size={13} />
+                  {dev.email}
+                </a>
+              </li>
+            ))}
           </ul>
         </div>
       </div>

@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 import {
-  Edit2, Trash2, DollarSign, RefreshCw,
+  Edit2, Trash2, DollarSign, RefreshCw, Search, X,
 } from 'lucide-react';
 import api from '../../utils/axiosConfig';
 import useCurrentUser from '../../utils/useCurrentUser';
 import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
+import InquireBox from '../layout/InquireBox';
 
 const PAGE_SIZE = 10;
 const MONTHS = [
@@ -15,17 +16,23 @@ const MONTHS = [
 ];
 const now = new Date();
 
-const calcBonus = (f, s) =>
-  ((parseFloat(f)||0)*0.5 + (parseFloat(s)||0)*0.75).toFixed(2);
+// r1/r2 default to the legacy 0.50/0.75 multipliers so this still works
+// before the admin-editable rates have loaded from /api/public/bonus-rates.
+const calcBonus = (f, s, r1 = 0.5, r2 = 0.75) =>
+  ((parseFloat(f)||0)*r1 + (parseFloat(s)||0)*r2).toFixed(2);
 
 const NonLabourPayment = () => {
   const { isAdmin } = useCurrentUser();
   const [month, setMonth]   = useState(now.getMonth() + 1);
   const [year, setYear]     = useState(now.getFullYear());
+  // Admin-editable bonus slab multipliers (Master Files -> Rate File).
+  const [slab1Rate, setSlab1Rate] = useState(0.5);
+  const [slab2Rate, setSlab2Rate] = useState(0.75);
   const [entries, setEntries]       = useState([]);
   const [loading, setLoading]       = useState(false);
   const [loaded, setLoaded]         = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  const [empNoQuery, setEmpNoQuery] = useState('');
 
   // Calculation state (same P-flag pattern as Labour Payment)
   const [savedResults, setSavedResults]         = useState([]);
@@ -48,6 +55,15 @@ const NonLabourPayment = () => {
     setConfirmModal({ open:true, cancelText:'Cancel', ...opts });
   const closeConfirm = () =>
     setConfirmModal(m => ({ ...m, open:false }));
+
+  useEffect(() => {
+    api.get('/api/public/bonus-rates')
+      .then(res => {
+        if (res.data?.slab1Rate != null) setSlab1Rate(parseFloat(res.data.slab1Rate));
+        if (res.data?.slab2Rate != null) setSlab2Rate(parseFloat(res.data.slab2Rate));
+      })
+      .catch(() => { /* fall back to the 0.5/0.75 defaults — non-critical */ });
+  }, []);
 
   const fetchEntries = async (m=month, y=year) => {
     setLoading(true); setLoaded(true);
@@ -90,6 +106,7 @@ const NonLabourPayment = () => {
     setYear(now.getFullYear());
     setEntries([]); setLoaded(false);
     setAlreadyProcessed(false); setSavedResults([]);
+    setEmpNoQuery(''); setCurrentPage(1);
   };
 
   const handleCalculate = async () => {
@@ -161,7 +178,13 @@ const NonLabourPayment = () => {
     });
   };
 
-  const paged = entries.slice((currentPage-1)*PAGE_SIZE, currentPage*PAGE_SIZE);
+  const sortedEntries = entries.slice().sort((a, b) => (a.workDate || '').localeCompare(b.workDate || ''));
+  const filteredEntries = empNoQuery.trim()
+    ? sortedEntries.filter(e => String(e.empNo||'').toLowerCase().includes(empNoQuery.trim().toLowerCase()))
+    : sortedEntries;
+  const paged = filteredEntries.slice((currentPage-1)*PAGE_SIZE, currentPage*PAGE_SIZE);
+
+  const handleEmpNoQueryChange = (v) => { setEmpNoQuery(v); setCurrentPage(1); };
 
   return (
     <div className="min-h-screen bg-[#020617] text-slate-300">
@@ -181,16 +204,16 @@ const NonLabourPayment = () => {
         </div>
 
         {/* Filter */}
-        <div className="bg-[#0f172a] border border-slate-800 rounded-3xl p-8 mb-8 shadow-2xl">
+        <InquireBox>
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-5">
             Filter by Entry Month (created_at)
           </p>
-          <div className="flex flex-wrap items-end gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-4 items-end">
             <div>
               <label className="text-[10px] uppercase font-black tracking-widest
                                 text-slate-500 block mb-2">Month</label>
               <select value={month} onChange={e=>{setMonth(Number(e.target.value));setEntries([]);setLoaded(false);}}
-                className="bg-[#020617] border border-slate-700 rounded-xl
+                className="w-full bg-[#020617] border border-slate-700 rounded-xl
                            px-4 py-3 text-white outline-none focus:border-cyan-500">
                 {MONTHS.map((m,i)=><option key={m} value={i+1}>{m}</option>)}
               </select>
@@ -199,17 +222,17 @@ const NonLabourPayment = () => {
               <label className="text-[10px] uppercase font-black tracking-widest
                                 text-slate-500 block mb-2">Year</label>
               <select value={year} onChange={e=>{setYear(Number(e.target.value));setEntries([]);setLoaded(false);}}
-                className="bg-[#020617] border border-slate-700 rounded-xl
+                className="w-full bg-[#020617] border border-slate-700 rounded-xl
                            px-4 py-3 text-white outline-none focus:border-cyan-500">
                 {Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 2 + i)
                   .map(y=><option key={y} value={y}>{y}</option>)}
               </select>
             </div>
             <button onClick={handleApply} disabled={loading}
-              className="bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-3
+              className="w-full bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-3
                          rounded-xl font-bold text-white text-sm shadow-lg
                          hover:-translate-y-0.5 transition-all active:scale-95
-                         disabled:opacity-50 flex items-center gap-2">
+                         disabled:opacity-50 flex items-center justify-center gap-2">
               <RefreshCw size={16} className={loading?'animate-spin':''}/>
               Apply Filter
             </button>
@@ -220,7 +243,33 @@ const NonLabourPayment = () => {
               Reset
             </button>
           </div>
-        </div>
+
+          {loaded && (
+            <div className="mt-5 pt-5 border-t border-slate-800">
+              <label className="text-[10px] uppercase font-black tracking-widest
+                                text-slate-500 block mb-2">
+                Search by Computer No
+              </label>
+              <div className="relative max-w-sm">
+                <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2
+                                             text-slate-500 pointer-events-none"/>
+                <input type="text" value={empNoQuery}
+                  onChange={e=>handleEmpNoQueryChange(e.target.value)}
+                  placeholder="e.g. 415422"
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl
+                             pl-11 pr-9 py-3 text-white text-sm outline-none
+                             focus:border-cyan-500"/>
+                {empNoQuery && (
+                  <button onClick={()=>handleEmpNoQueryChange('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2
+                               text-slate-500 hover:text-white transition-colors">
+                    <X size={16}/>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </InquireBox>
 
         {/* Already Processed banner */}
         {alreadyProcessed && (
@@ -256,7 +305,10 @@ const NonLabourPayment = () => {
                 </span>
               </p>
               <span className="text-xs text-slate-500">
-                {entries.length} record{entries.length!==1?'s':''}
+                {filteredEntries.length} record{filteredEntries.length!==1?'s':''}
+                {empNoQuery.trim() && (
+                  <span className="text-slate-600"> of {entries.length}</span>
+                )}
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -280,7 +332,9 @@ const NonLabourPayment = () => {
                   ) : paged.length === 0 ? (
                     <tr><td colSpan={8} className="px-6 py-10 text-center
                                                     text-slate-500 italic">
-                      No entries recorded in {MONTHS[month-1]} {year}.
+                      {empNoQuery.trim()
+                        ? `No entries found for computer no "${empNoQuery.trim()}".`
+                        : `No entries recorded in ${MONTHS[month-1]} ${year}.`}
                     </td></tr>
                   ) : paged.map(entry => (
                     <React.Fragment key={entry.id}>
@@ -302,7 +356,7 @@ const NonLabourPayment = () => {
                         </td>
                         <td className="px-5 py-4">
                           <span className="text-cyan-400 font-bold text-sm tabular-nums">
-                            Rs. {calcBonus(entry.firstSlab,entry.secondSlab)}
+                            Rs. {calcBonus(entry.firstSlab, entry.secondSlab, slab1Rate, slab2Rate)}
                           </span>
                         </td>
                         {/* STATUS — P badge or dash */}
@@ -379,7 +433,7 @@ const NonLabourPayment = () => {
                                 <p className="text-[10px] text-slate-500
                                               uppercase font-bold mb-1">New Bonus</p>
                                 <p className="text-cyan-400 font-black text-lg">
-                                  Rs. {calcBonus(editFirst,editSecond)}
+                                  Rs. {calcBonus(editFirst, editSecond, slab1Rate, slab2Rate)}
                                 </p>
                               </div>
                               <button onClick={()=>saveEdit(entry.id)}
@@ -404,7 +458,7 @@ const NonLabourPayment = () => {
               </table>
             </div>
             <div className="px-6">
-              <Pagination currentPage={currentPage} totalItems={entries.length}
+              <Pagination currentPage={currentPage} totalItems={filteredEntries.length}
                 pageSize={PAGE_SIZE} onPageChange={setCurrentPage}/>
             </div>
           </div>
@@ -478,15 +532,15 @@ const NonLabourPayment = () => {
                       </span>
                     </div>
                     <div className="flex justify-between text-slate-400">
-                      <span>Slab 1 (First × 0.50):</span>
+                      <span>Slab 1 (First × {Number(slab1Rate).toFixed(2)}):</span>
                       <span className="font-bold text-slate-200">
-                        {(Number(r.sumFirstSlab)*0.5).toFixed(2)}
+                        {Number(r.slab1Bonus).toFixed(2)}
                       </span>
                     </div>
                     <div className="flex justify-between text-slate-400">
-                      <span>Slab 2 (Second × 0.75):</span>
+                      <span>Slab 2 (Second × {Number(slab2Rate).toFixed(2)}):</span>
                       <span className="font-bold text-slate-200">
-                        {(Number(r.sumSecondSlab)*0.75).toFixed(2)}
+                        {Number(r.slab2Bonus).toFixed(2)}
                       </span>
                     </div>
                     <div className="flex justify-between font-black text-base pt-2

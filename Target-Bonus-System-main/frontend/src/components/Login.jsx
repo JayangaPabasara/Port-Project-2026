@@ -50,7 +50,7 @@ const Login = ({ setUser }) => {
           </div>
           <h1 className="text-3xl font-black text-white italic uppercase tracking-tighter">
             Target Bonus{' '}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">System</span>
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">Conventional Cargo</span>
           </h1>
           <p className="text-slate-400 text-xs font-bold uppercase tracking-widest mt-2">Authorized Personnel Only</p>
         </div>
@@ -105,7 +105,7 @@ const Login = ({ setUser }) => {
               type="submit"
               className="w-fit bg-gradient-to-r from-cyan-500 to-blue-600 text-white px-10 py-3 rounded-full font-semibold uppercase tracking-widest shadow-lg shadow-cyan-500/20 hover:shadow-cyan-500/40 hover:-translate-y-0.5 transition-all active:scale-95 flex items-center gap-2"
             >
-              <LogIn size={20} /> Initialize Session
+              <LogIn size={20} /> Login
             </button>
           </div>
         </form>

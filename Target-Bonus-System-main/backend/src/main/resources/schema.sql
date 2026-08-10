@@ -13,6 +13,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS full_name VARCHAR(100);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS pay_office VARCHAR(5);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS user_id VARCHAR(20) UNIQUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMP;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- System settings table (e.g. data entry lock)
 CREATE TABLE IF NOT EXISTS system_settings (
@@ -84,6 +85,7 @@ CREATE TABLE IF NOT EXISTS vessel_entries (
     tonnage         DECIMAL(8,2),
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_by      VARCHAR(100),
     CONSTRAINT uq_vessel_entry UNIQUE (vessel_no, gang_hatch_no, date_worked, shift, shift_letter)
 );
 
@@ -145,6 +147,7 @@ ALTER TABLE manpower_entries ADD COLUMN IF NOT EXISTS processed_year INTEGER;
 ALTER TABLE manpower_entries ADD COLUMN IF NOT EXISTS processed_at TIMESTAMP;
 ALTER TABLE manpower_entries ADD COLUMN IF NOT EXISTS computer_no VARCHAR(20);
 ALTER TABLE manpower_entries ADD COLUMN IF NOT EXISTS token_no VARCHAR(10);
+ALTER TABLE manpower_entries ADD COLUMN IF NOT EXISTS created_by VARCHAR(100);
 
 -- Non-Labour Entries table (Data Entry: Non-Labour Manpower details file)
 CREATE TABLE IF NOT EXISTS non_labour_entries (

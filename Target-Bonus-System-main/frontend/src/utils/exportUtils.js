@@ -58,16 +58,19 @@ export const exportTablePDF = async ({
     doc.text('Target Bonus', mL + 19, 12);
     doc.text('System', mL + 19, 18);
     doc.text('Sri Lanka Ports Authority', mR, 14, { align: 'right' });
-    doc.setDrawColor(55, 55, 200);
-    doc.setLineWidth(0.5);
-    doc.line(mL, 26, mR, 26);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.text(title, mL, 32);
+    doc.text('Target Bonus Conventional Cargo', pw / 2, 24, { align: 'center' });
+    doc.setDrawColor(55, 55, 200);
+    doc.setLineWidth(0.5);
+    doc.line(mL, 30, mR, 30);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text(title, mL, 36);
     if (subtitle) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.text(subtitle, mL, 38);
+      doc.text(subtitle, mL, 42);
     }
   };
 
@@ -86,7 +89,7 @@ export const exportTablePDF = async ({
   drawHeader();
 
   const borderCfg = { lineColor: [120, 120, 120], lineWidth: 0.2 };
-  const startY = subtitle ? 43 : 38;
+  const startY = subtitle ? 47 : 42;
 
   autoTable(doc, {
     startY,
@@ -102,7 +105,7 @@ export const exportTablePDF = async ({
       drawHeader();
       drawFooter();
     },
-    margin: { top: subtitle ? 44 : 39, bottom: 22, left: mL, right: 14 },
+    margin: { top: subtitle ? 48 : 43, bottom: 22, left: mL, right: 14 },
   });
 
   // Page numbers — total page count is only known once autoTable has

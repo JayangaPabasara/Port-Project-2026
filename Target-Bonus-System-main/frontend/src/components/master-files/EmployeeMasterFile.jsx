@@ -7,6 +7,7 @@ import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
 import ExportBar from '../layout/ExportBar';
 import { exportTablePDF, exportTableExcel } from '../../utils/exportUtils';
+import { FIELD_ERROR_CLASS_SM } from '../../utils/formStyles';
 
 const PAGE_SIZE = 10;
 
@@ -204,7 +205,7 @@ const EmployeeMasterFile = () => {
                   className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none transition-all text-white font-bold"
                 />
                 {empNoError && (
-                  <p className="text-xs text-red-400 font-semibold mt-1">{empNoError}</p>
+                  <p className={FIELD_ERROR_CLASS_SM}>{empNoError}</p>
                 )}
               </div>
               <div className="space-y-2">
@@ -292,7 +293,7 @@ const EmployeeMasterFile = () => {
                   </div>
                 )}
                 {officeError && (
-                  <p className="text-xs text-red-400 font-semibold mt-1">{officeError}</p>
+                  <p className={FIELD_ERROR_CLASS_SM}>{officeError}</p>
                 )}
               </div>
               <div className="flex items-end gap-3 pt-2">

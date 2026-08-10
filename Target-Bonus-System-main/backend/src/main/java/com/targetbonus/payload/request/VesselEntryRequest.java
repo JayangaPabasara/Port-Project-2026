@@ -1,21 +1,41 @@
 package com.targetbonus.payload.request;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
 public class VesselEntryRequest {
+    @NotBlank
     private String vesselNo;
+    @NotBlank
     private String gangHatchNo;
+    @NotNull
     private LocalDate dateWorked;
+    @NotBlank
     private String shift;
+    @NotBlank
     private String shiftLetter;   // "A" or "B"
+    @NotBlank
     private String vesselName;
+    @NotBlank
     private String workPoint;
+    @NotBlank
     private String actualStartTime;
+    @NotBlank
     private String actualStopTime;
+    @NotNull
+    @PositiveOrZero
     private Integer detention;
+    @NotNull
     private Integer cargoCode;
+    @NotBlank
     private String cargoDetails;
+    @NotNull
+    @Positive
     private BigDecimal tonnage;
 
     public VesselEntryRequest() {}

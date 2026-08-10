@@ -2,16 +2,24 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import api from '../../utils/axiosConfig';
 import useCurrentUser from '../../utils/useCurrentUser';
-import { Plus, Trash2, Edit2, X, Search, Lock, ArrowRightLeft } from 'lucide-react';
+import { Plus, Trash2, Edit2, X, Search, Lock } from 'lucide-react';
 import ConfirmModal from '../layout/ConfirmModal';
 import Pagination from '../layout/Pagination';
 import ExportBar from '../layout/ExportBar';
 import InquireBox from '../layout/InquireBox';
 import { exportTablePDF, exportTableExcel } from '../../utils/exportUtils';
+import { LABEL_CLASS, FIELD_ERROR_CLASS, PageKicker } from '../../utils/formStyles';
 
 const PAGE_SIZE = 10;
 
 const todayStr = () => new Date().toISOString().split('T')[0];
+const todayMonth = () => new Date().getMonth() + 1;
+const todayYear = () => new Date().getFullYear();
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 2 + i);
 
 // 'D' = Day, 'N' = Night, 'DN' = combined Day & Night shift.
 const shiftLabel = (s) => (s === 'D' ? 'Day' : s === 'N' ? 'Night' : 'Day & Night');
@@ -28,6 +36,7 @@ const ManpowerEntry = () => {
     <div className="min-h-screen bg-[#020617] text-slate-300">
       <div className="max-w-7xl mx-auto px-4 py-12">
         <header className="mb-10">
+          <PageKicker />
           <h1 className="text-4xl font-black uppercase italic text-white tracking-tighter">
             Manpower <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500">Entry</span>
           </h1>
@@ -80,27 +89,37 @@ const ManpowerEntry = () => {
   );
 };
 
-const nonLabourEmptyForm = {
-  workDate: todayStr(),
+const getHeaderDefaults = () => ({
   vesselNo: '',
+  workDate: todayStr(),
   shift: 'D',
+});
+
+const entryEmptyForm = {
   firstSlab: '',
   secondSlab: '',
 };
 
 const NonLaborTab = () => {
   const { user } = useCurrentUser();
-  const [form, setForm] = useState(nonLabourEmptyForm);
+  // `header` (vesselNo/workDate/shift) is shared across a whole batch of
+  // employees and persists across saves — see headerLocked below.
+  const [header, setHeader] = useState(getHeaderDefaults);
+  const [headerLocked, setHeaderLocked] = useState(false);
+  const [entryForm, setEntryForm] = useState(entryEmptyForm);
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [showResults, setShowResults] = useState(false);
   const debounceRef = useRef(null);
 
-  const [bonusPreview, setBonusPreview] = useState('0.00');
   const [shiftError, setShiftError] = useState('');
 
   const [editingId, setEditingId] = useState(null);
+  // Snapshot of the batch header, taken when an edit starts so Cancel/Save
+  // can restore it (editing temporarily unlocks + overwrites the header).
+  const preEditHeaderRef = useRef(null);
+  const preEditLockedRef = useRef(false);
 
   const [rangeFrom, setRangeFrom] = useState('');
   const [rangeTo, setRangeTo] = useState('');
@@ -119,14 +138,6 @@ const NonLaborTab = () => {
     setConfirmModal({ open: true, title, message, variant, icon, confirmText, cancelText: 'Cancel', onConfirm });
   };
   const closeConfirm = () => setConfirmModal((m) => ({ ...m, open: false }));
-
-  useEffect(() => {
-    const first = parseFloat(form.firstSlab);
-    const second = parseFloat(form.secondSlab);
-    const f = Number.isFinite(first) ? first : 0;
-    const s = Number.isFinite(second) ? second : 0;
-    setBonusPreview((f * 0.5 + s * 0.75).toFixed(2));
-  }, [form.firstSlab, form.secondSlab]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -175,16 +186,38 @@ const NonLaborTab = () => {
     setSelectedEmployee(null);
   };
 
-  const handleChange = (field, value) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
+  const handleHeaderChange = (field, value) => {
+    setHeader((prev) => ({ ...prev, [field]: value }));
   };
 
-  const resetForm = () => {
-    setForm({ ...nonLabourEmptyForm, vesselNo: '' });
+  const handleEntryChange = (field, value) => {
+    setEntryForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  // Clears only the per-employee fields — the batch header (vessel/date/
+  // shift) is left untouched so the next employee can be added immediately.
+  const resetEmployeeSection = () => {
+    setEntryForm(entryEmptyForm);
     setSelectedEmployee(null);
     setSearchQuery('');
     setSearchResults([]);
     setShiftError('');
+  };
+
+  // "Reset Header" — starts a fresh batch: clears + unlocks the header and
+  // clears the employee section too.
+  const resetHeader = () => {
+    setHeader(getHeaderDefaults());
+    setHeaderLocked(false);
+    resetEmployeeSection();
+  };
+
+  const restoreBatchHeader = () => {
+    if (preEditHeaderRef.current) {
+      setHeader(preEditHeaderRef.current);
+      setHeaderLocked(preEditLockedRef.current);
+    }
+    preEditHeaderRef.current = null;
   };
 
   const fetchRangeEntries = async () => {
@@ -203,11 +236,19 @@ const NonLaborTab = () => {
   };
 
   const handleEdit = (entry) => {
+    // Remember the current batch header so Cancel/Save-while-editing can
+    // restore it — editing this row temporarily unlocks + overwrites it.
+    preEditHeaderRef.current = header;
+    preEditLockedRef.current = headerLocked;
+
     setEditingId(entry.id);
-    setForm({
-      workDate: entry.workDate,
+    setHeaderLocked(false);
+    setHeader({
       vesselNo: entry.vesselNo || '',
+      workDate: entry.workDate,
       shift: entry.shift || 'D',
+    });
+    setEntryForm({
       firstSlab: entry.firstSlab != null ? String(entry.firstSlab) : '',
       secondSlab: entry.secondSlab != null ? String(entry.secondSlab) : '',
     });
@@ -220,29 +261,34 @@ const NonLaborTab = () => {
 
   const handleCancelEdit = () => {
     setEditingId(null);
-    resetForm();
+    restoreBatchHeader();
+    resetEmployeeSection();
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setShiftError('');
 
+    if (!header.workDate || !header.shift) {
+      toast.error('Work Date and Shift are required in the Header.');
+      return;
+    }
     if (!selectedEmployee) {
       toast.error('Please select an employee.');
       return;
     }
-    if (!form.workDate || form.firstSlab === '' || form.secondSlab === '') {
-      toast.error('Work Date, First Slab and Second Slab are required.');
+    if (entryForm.firstSlab === '' || entryForm.secondSlab === '') {
+      toast.error('First Slab and Second Slab are required.');
       return;
     }
 
     const payload = {
       empNo: selectedEmployee.empNo,
-      workDate: form.workDate,
-      shift: form.shift,
-      vesselNo: form.vesselNo || null,
-      firstSlab: parseFloat(form.firstSlab),
-      secondSlab: parseFloat(form.secondSlab),
+      workDate: header.workDate,
+      shift: header.shift,
+      vesselNo: header.vesselNo || null,
+      firstSlab: parseFloat(entryForm.firstSlab),
+      secondSlab: parseFloat(entryForm.secondSlab),
     };
 
     try {
@@ -250,11 +296,13 @@ const NonLaborTab = () => {
         await api.put(`/api/non-labour-entries/${editingId}`, payload);
         toast.success('Non-Labour entry updated!');
         setEditingId(null);
+        restoreBatchHeader();
       } else {
         await api.post('/api/non-labour-entries', payload);
         toast.success('Non-Labour entry added successfully!');
+        setHeaderLocked(true);
       }
-      resetForm();
+      resetEmployeeSection();
       if (rangeFrom && rangeTo) fetchRangeEntries();
     } catch (err) {
       const message = err.response?.data?.error || 'Failed to save non-labour entry.';
@@ -289,11 +337,16 @@ const NonLaborTab = () => {
   };
 
   // Client-side only — never sent to the export request.
-  const filteredEntries = searchTerm.trim()
+  const filteredEntries = (searchTerm.trim()
     ? entries.filter((e) => String(e.empNo || '').includes(searchTerm.trim()))
-    : entries;
+    : entries
+  ).slice().sort((a, b) => (a.workDate || '').localeCompare(b.workDate || ''));
 
   const pagedEntries = filteredEntries.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  const headerInputClass = headerLocked
+    ? 'w-full bg-slate-900/50 border border-slate-700 rounded-xl px-4 py-3 text-slate-400 cursor-not-allowed outline-none font-bold'
+    : 'w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 text-white focus:border-cyan-500 outline-none font-bold';
 
   return (
     <div>
@@ -304,24 +357,69 @@ const NonLaborTab = () => {
         </h2>
         <form onSubmit={handleSubmit} className="space-y-6">
 
-          <div className="md:col-span-2">
-            <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">
-              Vessel No.
-            </label>
-            <input
-              type="text"
-              value={form.vesselNo || ''}
-              onChange={e => setForm(prev => ({ ...prev, vesselNo: e.target.value }))}
-              placeholder="e.g. 25-4419"
-              maxLength={20}
-              className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3
-                         text-white focus:border-cyan-500 outline-none"
-            />
+          {/* Section 1 — Header: shared vessel/date/shift for this batch */}
+          <div className="border border-slate-800 rounded-2xl p-6 space-y-6">
+            <h3 className="text-xs text-cyan-400 font-black mb-2 flex items-center gap-2 uppercase tracking-widest">
+              {headerLocked && <Lock size={13} />} Header
+            </h3>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className={LABEL_CLASS}>
+                  Vessel No.
+                </label>
+                <input
+                  type="text"
+                  value={header.vesselNo || ''}
+                  onChange={(e) => handleHeaderChange('vesselNo', e.target.value)}
+                  disabled={headerLocked}
+                  placeholder="e.g. 25-4419"
+                  maxLength={20}
+                  className={headerInputClass}
+                />
+              </div>
+
+              <div>
+                <label className={LABEL_CLASS}>Work Date * (MM/DD/YYYY)</label>
+                <input
+                  type="date" value={header.workDate}
+                  onChange={(e) => handleHeaderChange('workDate', e.target.value)}
+                  disabled={headerLocked}
+                  max={new Date().toISOString().split('T')[0]}
+                  style={{ colorScheme: 'dark' }}
+                  className={headerInputClass}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className={LABEL_CLASS}>Shift *</label>
+                <select
+                  value={header.shift}
+                  onChange={(e) => { handleHeaderChange('shift', e.target.value); setShiftError(''); }}
+                  disabled={headerLocked}
+                  className={headerInputClass}
+                >
+                  <option value="D">Day</option>
+                  <option value="N">Night</option>
+                  <option value="DN">Day & Night</option>
+                </select>
+                {shiftError && (
+                  <p className={FIELD_ERROR_CLASS}>{shiftError}</p>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Section 2 — Employee Details: one row per employee, header stays fixed */}
+          <div className="border border-slate-800 rounded-2xl p-6 space-y-6">
+            <h3 className="text-xs text-cyan-400 font-black mb-2 uppercase tracking-widest">
+              Employee Details
+            </h3>
+
             <div className="relative">
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Computer No. *</label>
+              <label className={LABEL_CLASS}>Computer No. *</label>
               {selectedEmployee ? (
                 <div className="flex items-center gap-3 bg-[#020617] border border-cyan-500/40 rounded-xl px-4 py-3">
                   <span className="text-cyan-400 font-black text-sm">{selectedEmployee.empNo}</span>
@@ -371,62 +469,28 @@ const NonLaborTab = () => {
               )}
             </div>
 
-            <div>
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Work Date *</label>
-              <input
-                type="date" value={form.workDate}
-                onChange={(e) => handleChange('workDate', e.target.value)}
-                max={new Date().toISOString().split('T')[0]}
-                style={{ colorScheme: 'dark' }}
-                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
-              />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className={LABEL_CLASS}>First Slab *</label>
+                <input
+                  type="number" step="0.01" value={entryForm.firstSlab}
+                  onChange={(e) => handleEntryChange('firstSlab', e.target.value)}
+                  onWheel={(e) => e.target.blur()}
+                  placeholder="e.g. 24.00"
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
+                />
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Second Slab *</label>
+                <input
+                  type="number" step="0.01" value={entryForm.secondSlab}
+                  onChange={(e) => handleEntryChange('secondSlab', e.target.value)}
+                  onWheel={(e) => e.target.blur()}
+                  placeholder="e.g. 409.50"
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
+                />
+              </div>
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Shift *</label>
-              <select
-                value={form.shift}
-                onChange={(e) => { handleChange('shift', e.target.value); setShiftError(''); }}
-                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
-              >
-                <option value="D">Day</option>
-                <option value="N">Night</option>
-                <option value="DN">Day & Night</option>
-              </select>
-              {shiftError && (
-                <p className="text-[10px] text-red-400 font-semibold mt-1">{shiftError}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">First Slab *</label>
-              <input
-                type="number" step="0.01" value={form.firstSlab}
-                onChange={(e) => handleChange('firstSlab', e.target.value)}
-                placeholder="e.g. 24.00"
-                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
-              />
-            </div>
-            <div>
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Second Slab *</label>
-              <input
-                type="number" step="0.01" value={form.secondSlab}
-                onChange={(e) => handleChange('secondSlab', e.target.value)}
-                placeholder="e.g. 409.50"
-                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
-              />
-            </div>
-          </div>
-
-          <div className="border-t border-slate-800 pt-6">
-            <p className="text-xs text-slate-500 uppercase font-bold mb-2">Live Bonus Preview</p>
-            <p className="text-cyan-400 font-black text-lg">
-              (First &times; 0.50) + (Second &times; 0.75) = Rs. {bonusPreview}
-            </p>
           </div>
 
           <div className="flex justify-start gap-4 pt-2">
@@ -435,6 +499,13 @@ const NonLaborTab = () => {
               className="w-fit bg-gradient-to-r from-cyan-500 to-blue-600 px-8 py-2.5 rounded-full font-semibold text-white text-sm tracking-wide shadow-lg shadow-cyan-500/30 hover:shadow-cyan-500/50 hover:-translate-y-0.5 transition-all active:scale-95"
             >
               {editingId ? 'Update Entry' : 'Add Entry'}
+            </button>
+            <button
+              type="button"
+              onClick={resetHeader}
+              className="w-fit border border-slate-600 text-slate-300 px-8 py-2.5 rounded-full font-semibold text-sm tracking-wide hover:bg-slate-800 hover:text-white transition-all active:scale-95"
+            >
+              Reset Header
             </button>
             {editingId && (
               <button
@@ -452,6 +523,7 @@ const NonLaborTab = () => {
       {/* Inquire: date range + search + export — drives the records table below */}
       <InquireBox>
         <ExportBar
+          layout="grid"
           label="Export Non-Labour Records"
           from={rangeFrom}
           to={rangeTo}
@@ -459,7 +531,7 @@ const NonLaborTab = () => {
           onToChange={setRangeTo}
           search={searchTerm}
           onSearchChange={setSearchTerm}
-          searchPlaceholder="Search computer no..."
+          searchPlaceholder="Search by computer no..."
           onExport={async (format, from, to) => {
             try {
               const params = {};
@@ -489,11 +561,6 @@ const NonLaborTab = () => {
             } catch (e) { console.error(e); }
           }}
         />
-        {!rangeFrom && !rangeTo && (
-          <p className="text-[11px] text-amber-400/80 mt-3">
-            Select a From and To date to load records for that range.
-          </p>
-        )}
       </InquireBox>
 
       {/* Entries table */}
@@ -587,9 +654,6 @@ const NonLaborTab = () => {
 
 const LaborTab = () => {
   const { user } = useCurrentUser();
-  const [vesselNos, setVesselNos] = useState([]);
-  const [hatches, setHatches] = useState([]);
-  const [shifts, setShifts] = useState([]);
   const [roster, setRoster] = useState([]);
   const [loadingRoster, setLoadingRoster] = useState(false);
 
@@ -613,11 +677,12 @@ const LaborTab = () => {
   const [loadingMonthly, setLoadingMonthly] = useState(false);
   const [monthlySearchTerm, setMonthlySearchTerm] = useState('');
 
-  // Temporary filter: the Vessel No/Hatch/Shift selects below default to
-  // today-only data. Switch to 'month' to pick from any vessel entered in
-  // the shared date range set in the Inquire box below (rangeFrom/rangeTo) —
-  // one date filter drives both this picker and the Monthly View table.
-  const [vesselMode, setVesselMode] = useState('today');
+  // Vessel No/Hatch/Shift selects below are populated from whichever
+  // month+year is selected here — self-contained, independent of the
+  // separate date range in the Inquire box further down (which only
+  // drives the Monthly View table + export).
+  const [rosterMonth, setRosterMonth] = useState(todayMonth());
+  const [rosterYear, setRosterYear] = useState(todayYear());
   const [rangeFrom, setRangeFrom] = useState('');
   const [rangeTo, setRangeTo] = useState('');
   const [monthVesselEntries, setMonthVesselEntries] = useState([]);
@@ -644,18 +709,10 @@ const LaborTab = () => {
   const closeConfirm = () => setConfirmModal((m) => ({ ...m, open: false }));
 
   useEffect(() => {
-    if (vesselMode === 'today') {
-      fetchVesselNos();
-    } else if (rangeFrom && rangeTo) {
-      fetchRangeVesselEntries();
-    } else {
-      setMonthVesselEntries([]);
-    }
+    fetchRosterVesselEntries(rosterMonth, rosterYear);
     setForm((prev) => ({ ...prev, vesselNo: '', gangHatchNo: '', shift: '' }));
-    setHatches([]);
-    setShifts([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vesselMode, rangeFrom, rangeTo]);
+  }, [rosterMonth, rosterYear]);
 
   // Monthly View records table — driven by the same shared date range.
   useEffect(() => {
@@ -684,22 +741,21 @@ const LaborTab = () => {
     checkLock();
   }, []);
 
-  const monthVesselNos = useMemo(() => {
-    if (vesselMode !== 'month') return [];
+  const displayedVesselNos = useMemo(() => {
     return Array.from(new Set(monthVesselEntries.map((e) => e.vesselNo))).sort();
-  }, [vesselMode, monthVesselEntries]);
+  }, [monthVesselEntries]);
 
-  const monthHatches = useMemo(() => {
-    if (vesselMode !== 'month' || !form.vesselNo || !form.dateWorked) return [];
+  const displayedHatches = useMemo(() => {
+    if (!form.vesselNo || !form.dateWorked) return [];
     return Array.from(new Set(
       monthVesselEntries
         .filter((e) => e.vesselNo === form.vesselNo && e.dateWorked === form.dateWorked)
         .map((e) => e.gangHatchNo)
     )).sort();
-  }, [vesselMode, form.vesselNo, form.dateWorked, monthVesselEntries]);
+  }, [form.vesselNo, form.dateWorked, monthVesselEntries]);
 
-  const monthShifts = useMemo(() => {
-    if (vesselMode !== 'month' || !form.vesselNo || !form.dateWorked || !form.gangHatchNo) return [];
+  const displayedShifts = useMemo(() => {
+    if (!form.vesselNo || !form.dateWorked || !form.gangHatchNo) return [];
     return Array.from(new Set(
       monthVesselEntries
         .filter((e) =>
@@ -708,11 +764,7 @@ const LaborTab = () => {
           e.gangHatchNo === form.gangHatchNo)
         .map((e) => e.shift)
     )).sort();
-  }, [vesselMode, form.vesselNo, form.dateWorked, form.gangHatchNo, monthVesselEntries]);
-
-  const displayedVesselNos = vesselMode === 'month' ? monthVesselNos : vesselNos;
-  const displayedHatches = vesselMode === 'month' ? monthHatches : hatches;
-  const displayedShifts = vesselMode === 'month' ? monthShifts : shifts;
+  }, [form.vesselNo, form.dateWorked, form.gangHatchNo, monthVesselEntries]);
 
   useEffect(() => {
     if (form.vesselNo && form.gangHatchNo && form.dateWorked && form.shift) {
@@ -753,41 +805,20 @@ const LaborTab = () => {
     return () => clearTimeout(editDebounceRef.current);
   }, [editEmpSearch]);
 
-  const fetchVesselNos = async () => {
+  // Vessel entries for the whole selected month/year — feeds the Vessel
+  // No/Hatch/Shift cascading selects above, independent of the Inquire
+  // box's own date range (which only drives the Monthly View table).
+  const fetchRosterVesselEntries = async (month, year) => {
     try {
-      const res = await api.get('/api/public/data-entry/vessel-nos-today');
-      setVesselNos(res.data || []);
-    } catch (err) {
-      toast.error('Failed to load vessel numbers.');
-    }
-  };
-
-  const fetchRangeVesselEntries = async () => {
-    try {
+      const from = `${year}-${String(month).padStart(2, '0')}-01`;
+      const lastDay = new Date(year, month, 0).getDate();
+      const to = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
       const res = await api.get('/api/public/data-entry/vessel-entries-range', {
-        params: { from: rangeFrom, to: rangeTo },
+        params: { from, to },
       });
       setMonthVesselEntries(res.data || []);
     } catch (err) {
-      toast.error('Failed to load vessel entries for this date range.');
-    }
-  };
-
-  const fetchHatches = async (vesselNo) => {
-    try {
-      const res = await api.get('/api/public/data-entry/hatches-today', { params: { vesselNo } });
-      setHatches(res.data || []);
-    } catch (err) {
-      toast.error('Failed to load hatches.');
-    }
-  };
-
-  const fetchShifts = async (vesselNo, gangHatchNo) => {
-    try {
-      const res = await api.get('/api/public/data-entry/shifts-today', { params: { vesselNo, gangHatchNo } });
-      setShifts(res.data || []);
-    } catch (err) {
-      toast.error('Failed to load shifts.');
+      toast.error('Failed to load vessel entries for this month.');
     }
   };
 
@@ -842,27 +873,19 @@ const LaborTab = () => {
 
   const handleVesselChange = (value) => {
     setForm((prev) => ({ ...prev, vesselNo: value, gangHatchNo: '', shift: '' }));
-    if (vesselMode === 'today') {
-      setHatches([]);
-      setShifts([]);
-      if (value) fetchHatches(value);
-    }
   };
 
   const handleHatchChange = (value) => {
     setForm((prev) => ({ ...prev, gangHatchNo: value, shift: '' }));
-    if (vesselMode === 'today') {
-      setShifts([]);
-      if (value) fetchShifts(form.vesselNo, value);
-    }
   };
 
   const handleDateChange = (value) => {
     setForm((prev) => ({
       ...prev,
       dateWorked: value,
-      // Hatch/shift options are date-dependent in month mode — clear stale picks.
-      ...(vesselMode === 'month' ? { gangHatchNo: '', shift: '' } : {}),
+      // Hatch/shift options are date-dependent — clear stale picks.
+      gangHatchNo: '',
+      shift: '',
     }));
   };
 
@@ -985,10 +1008,16 @@ const LaborTab = () => {
     }
   };
 
-  // Client-side only — never sent to the export request.
-  const filteredMonthlyRecords = monthlySearchTerm.trim()
-    ? monthlyRecords.filter((e) => String(e.empNo || '').includes(monthlySearchTerm.trim()))
-    : monthlyRecords;
+  // Client-side only — never sent to the export request. Matches either the
+  // computer no. or the vessel no. so one search box covers both.
+  const filteredMonthlyRecords = (monthlySearchTerm.trim()
+    ? monthlyRecords.filter((e) => {
+        const term = monthlySearchTerm.trim().toLowerCase();
+        return String(e.empNo || '').includes(term) ||
+          (e.vesselNo || '').toLowerCase().includes(term);
+      })
+    : monthlyRecords
+  ).slice().sort((a, b) => (a.dateWorked || '').localeCompare(b.dateWorked || ''));
 
   const pagedMonthlyRecords = filteredMonthlyRecords.slice(
     (monthlyPage - 1) * PAGE_SIZE,
@@ -1007,133 +1036,121 @@ const LaborTab = () => {
         <h2 className="text-cyan-400 font-bold mb-6 flex items-center gap-2 uppercase tracking-widest">
           <Plus size={20} /> Add to Roster
         </h2>
-        <div className="flex flex-wrap items-center gap-3 mb-6">
-          <button
-            type="button"
-            onClick={() => setVesselMode('today')}
-            className={`px-5 py-2 rounded-full font-semibold text-xs uppercase tracking-wide transition-all active:scale-95 ${
-              vesselMode === 'today'
-                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/30'
-                : 'border border-slate-600 text-slate-300 hover:bg-slate-800 hover:text-white hover:border-slate-500'
-            }`}
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            onClick={() => setVesselMode('month')}
-            className={`px-5 py-2 rounded-full font-semibold text-xs uppercase tracking-wide transition-all active:scale-95 ${
-              vesselMode === 'month'
-                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/30'
-                : 'border border-slate-600 text-slate-300 hover:bg-slate-800 hover:text-white hover:border-slate-500'
-            }`}
-          >
-            This Month
-          </button>
-          {vesselMode === 'month' && (!rangeFrom || !rangeTo) && (
-            <span className="text-[11px] text-amber-400/80">
-              Set a date range in the Inquire box below (under Monthly View) to load vessels.
-            </span>
-          )}
+        <div className="flex flex-wrap items-end gap-3 mb-6">
+          <div>
+            <label className={LABEL_CLASS}>Month</label>
+            <select
+              value={rosterMonth}
+              onChange={(e) => setRosterMonth(Number(e.target.value))}
+              className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-2.5 focus:border-cyan-500 outline-none text-white font-bold"
+            >
+              {MONTH_NAMES.map((m, i) => (
+                <option key={m} value={i + 1}>{m}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={LABEL_CLASS}>Year</label>
+            <select
+              value={rosterYear}
+              onChange={(e) => setRosterYear(Number(e.target.value))}
+              className="bg-[#020617] border border-slate-700 rounded-xl px-4 py-2.5 focus:border-cyan-500 outline-none text-white font-bold"
+            >
+              {YEAR_OPTIONS.map((y) => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+          </div>
         </div>
         <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Vessel No. *</label>
-              <select
-                value={form.vesselNo}
-                onChange={(e) => handleVesselChange(e.target.value)}
-                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
-              >
-                <option value="">Select vessel</option>
-                {displayedVesselNos.map((v) => (
-                  <option key={v} value={v}>{v}</option>
-                ))}
-              </select>
-              {displayedVesselNos.length === 0 && (
-                <p className="text-[10px] text-amber-400 mt-1">
-                  {vesselMode === 'today'
-                    ? 'No vessels entered today — add one in Vessel Information first, or switch to "This Month".'
-                    : (!rangeFrom || !rangeTo)
-                      ? 'Set a date range below to load vessels.'
-                      : 'No vessels entered for this date range.'}
-                </p>
-              )}
-            </div>
-            <div>
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Gang/Hatch No *</label>
-              <select
-                value={form.gangHatchNo}
-                onChange={(e) => handleHatchChange(e.target.value)}
-                disabled={!form.vesselNo || (vesselMode === 'month' && !form.dateWorked)}
-                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <option value="">Select hatch</option>
-                {displayedHatches.map((h) => (
-                  <option key={h} value={h}>{h}</option>
-                ))}
-              </select>
-              {vesselMode === 'month' && form.vesselNo && (
-                <p className="text-[10px] text-slate-500 mt-1">Hatches shown are for the Date Worked below.</p>
-              )}
-            </div>
-          </div>
+          {/* Header: vessel/date/hatch/shift/gang letter for this roster entry */}
+          <div className="border border-slate-800 rounded-2xl p-6 space-y-6">
+            <h3 className="text-xs text-cyan-400 font-black mb-2 uppercase tracking-widest">
+              Header
+            </h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Date Worked</label>
-              <input
-                type="date"
-                value={form.dateWorked}
-                onChange={(e) => handleDateChange(e.target.value)}
-                max={new Date().toISOString().split('T')[0]}
-                style={{ colorScheme: 'dark' }}
-                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
-              />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className={LABEL_CLASS}>Vessel No. *</label>
+                <select
+                  value={form.vesselNo}
+                  onChange={(e) => handleVesselChange(e.target.value)}
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white"
+                >
+                  <option value="">Select vessel</option>
+                  {displayedVesselNos.map((v) => (
+                    <option key={v} value={v}>{v}</option>
+                  ))}
+                </select>
+                {displayedVesselNos.length === 0 && (
+                  <p className="text-[10px] text-amber-400 mt-1">
+                    No vessels entered for {MONTH_NAMES[rosterMonth - 1]} {rosterYear} — add one in
+                    Vessel Information first, or pick a different month/year above.
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Date Work * (MM/DD/YYYY)</label>
+                <input
+                  type="date"
+                  value={form.dateWorked}
+                  onChange={(e) => handleDateChange(e.target.value)}
+                  max={new Date().toISOString().split('T')[0]}
+                  style={{ colorScheme: 'dark' }}
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
+                />
+              </div>
             </div>
-            <div>
-              <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Shift *</label>
-              <select
-                value={form.shift}
-                onChange={(e) => setForm((prev) => ({ ...prev, shift: e.target.value }))}
-                disabled={!form.gangHatchNo}
-                className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <option value="">Select shift</option>
-                {displayedShifts.map((s) => (
-                  <option key={s} value={s}>{shiftLabel(s)}</option>
-                ))}
-              </select>
-            </div>
-          </div>
 
-          {/* A/B shift letter toggle — placed after the Shift dropdown */}
-          <div>
-            <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">
-              Gang Letter
-            </label>
-            <div className="flex items-center gap-2">
-              <span className={`px-4 py-2.5 rounded-xl font-black text-sm ${
-                form.shiftLetter === 'A'
-                  ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
-                  : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-              }`}>
-                {form.shiftLetter}
-              </span>
-              <button type="button"
-                onClick={() => setForm((prev) => ({
-                  ...prev, shiftLetter: prev.shiftLetter === 'A' ? 'B' : 'A',
-                }))}
-                title="Toggle A/B"
-                className="p-2.5 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700
-                           border border-slate-700 transition-all active:scale-90">
-                <ArrowRightLeft size={15} />
-              </button>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div>
+                <label className={LABEL_CLASS}>
+                  Gang/Hatch No * {form.vesselNo ? '(shown for the Date Worked below)' : ''}
+                </label>
+                <select
+                  value={form.gangHatchNo}
+                  onChange={(e) => handleHatchChange(e.target.value)}
+                  disabled={!form.vesselNo || !form.dateWorked}
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <option value="">Select hatch</option>
+                  {displayedHatches.map((h) => (
+                    <option key={h} value={h}>{h}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Shift *</label>
+                <select
+                  value={form.shift}
+                  onChange={(e) => setForm((prev) => ({ ...prev, shift: e.target.value }))}
+                  disabled={!form.gangHatchNo}
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <option value="">Select shift</option>
+                  {displayedShifts.map((s) => (
+                    <option key={s} value={s}>{shiftLabel(s)}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>
+                  Gang Letter
+                </label>
+                <select
+                  value={form.shiftLetter}
+                  onChange={(e) => setForm((prev) => ({ ...prev, shiftLetter: e.target.value }))}
+                  className="w-full bg-[#020617] border border-slate-700 rounded-xl px-4 py-3 focus:border-cyan-500 outline-none text-white font-bold"
+                >
+                  <option value="A">A</option>
+                  <option value="B">B</option>
+                </select>
+              </div>
             </div>
           </div>
 
           <div className="relative">
-            <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Computer No.</label>
+            <label className={LABEL_CLASS}>Computer No.</label>
             {selectedEmployee ? (
               <div className="flex items-center gap-3 bg-[#020617] border border-cyan-500/40 rounded-xl px-4 py-3">
                 <span className="text-cyan-400 font-black text-sm">{selectedEmployee.empNo}</span>
@@ -1180,14 +1197,14 @@ const LaborTab = () => {
                   </div>
                 )}
                 {employeeNotFoundMsg && (
-                  <p className="text-[10px] text-red-400 font-semibold mt-1">{employeeNotFoundMsg}</p>
+                  <p className={FIELD_ERROR_CLASS}>{employeeNotFoundMsg}</p>
                 )}
               </div>
             )}
           </div>
 
           <div>
-            <label className="text-xs text-slate-400 mb-2 block uppercase font-bold">Token No.</label>
+            <label className={LABEL_CLASS}>Token No.</label>
             <input
               type="text"
               value={tokenNo}
@@ -1269,10 +1286,12 @@ const LaborTab = () => {
         </div>
       </div>
 
-      {/* Inquire: date range + search + export — drives the roster picker's
-          "This Month" mode above and the Monthly View table below */}
+      {/* Inquire: date range + search + export — drives the Monthly View
+          table below only (the roster picker above has its own Month/Year
+          selector and is independent of this range). */}
       <InquireBox className="mt-10">
         <ExportBar
+          layout="grid"
           label="Export Labour Records"
           from={rangeFrom}
           to={rangeTo}
@@ -1280,7 +1299,7 @@ const LaborTab = () => {
           onToChange={setRangeTo}
           search={monthlySearchTerm}
           onSearchChange={setMonthlySearchTerm}
-          searchPlaceholder="Search computer no..."
+          searchPlaceholder="Search computer no or vessel no..."
           onExport={async (format, from, to) => {
             try {
               const params = {};
@@ -1310,11 +1329,6 @@ const LaborTab = () => {
             } catch (e) { console.error(e); }
           }}
         />
-        {!rangeFrom && !rangeTo && (
-          <p className="text-[11px] text-amber-400/80 mt-3">
-            Select a From and To date to load records for that range.
-          </p>
-        )}
       </InquireBox>
 
       {/* Monthly view */}
@@ -1328,7 +1342,7 @@ const LaborTab = () => {
               <tr>
                 <th className="px-6 py-4">Vessel No</th>
                 <th className="px-6 py-4">Hatch</th>
-                <th className="px-6 py-4">Date</th>
+                <th className="px-6 py-4">Work Date</th>
                 <th className="px-6 py-4">Shift</th>
                 <th className="px-6 py-4">Computer No</th>
                 <th className="px-6 py-4">Name</th>

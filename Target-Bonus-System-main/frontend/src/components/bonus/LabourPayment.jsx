@@ -67,6 +67,12 @@ const LabourPayment = () => {
   const [processedInfo, setProcessedInfo] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
+  // Admin-editable bonus slab multipliers (Master Files -> Rate File) —
+  // used only for the display labels below; the amounts themselves
+  // (slab1Bonus/slab2Bonus) already come rate-driven from the backend.
+  const [slab1Rate, setSlab1Rate] = useState(0.5);
+  const [slab2Rate, setSlab2Rate] = useState(0.75);
+
   const [confirmModal, setConfirmModal] = useState({
     open: false, title: '', message: '', onConfirm: null,
     variant: 'danger', icon: 'delete', confirmText: 'Delete', cancelText: 'Cancel'
@@ -80,6 +86,12 @@ const LabourPayment = () => {
 
   useEffect(() => {
     fetchPayOffices();
+    api.get('/api/public/bonus-rates')
+      .then(res => {
+        if (res.data?.slab1Rate != null) setSlab1Rate(parseFloat(res.data.slab1Rate));
+        if (res.data?.slab2Rate != null) setSlab2Rate(parseFloat(res.data.slab2Rate));
+      })
+      .catch(() => { /* fall back to the 0.5/0.75 defaults — non-critical */ });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -220,7 +232,11 @@ const LabourPayment = () => {
 
   const fmt = (v) => (v == null ? "—" : Number(v).toFixed(2));
 
-  const pagedShifts = shifts.slice(
+  const sortedShifts = shifts
+    .slice()
+    .sort((a, b) => (a.dateWorked || "").localeCompare(b.dateWorked || ""));
+
+  const pagedShifts = sortedShifts.slice(
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE
   );
@@ -399,7 +415,7 @@ const LabourPayment = () => {
                   <th className="px-6 py-4">Name</th>
                   <th className="px-6 py-4">Pay Office</th>
                   <th className="px-6 py-4">Vessel Key</th>
-                  <th className="px-6 py-4">Date</th>
+                  <th className="px-6 py-4">Work Date</th>
                   <th className="px-6 py-4">Shift</th>
                   <th className="px-6 py-4">Start</th>
                   <th className="px-6 py-4">Stop</th>
@@ -615,7 +631,7 @@ const LabourPayment = () => {
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-slate-400">
-                        Slab 1 (First × 0.50):
+                        Slab 1 (First × {Number(slab1Rate).toFixed(2)}):
                       </span>
                       <span className="text-white font-semibold">
                         {fmt(result.slab1Bonus)}
@@ -623,7 +639,7 @@ const LabourPayment = () => {
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-slate-400">
-                        Slab 2 (Second × 0.75):
+                        Slab 2 (Second × {Number(slab2Rate).toFixed(2)}):
                       </span>
                       <span className="text-white font-semibold">
                         {fmt(result.slab2Bonus)}
