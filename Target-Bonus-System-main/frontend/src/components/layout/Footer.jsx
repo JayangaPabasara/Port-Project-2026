@@ -5,7 +5,7 @@ const DEVELOPERS = [
   { name: 'Jayanga Pabasara', email: 'jayangapabasara71@gmai.com' },
   { name: 'Anjana Sakuntha', email: 'ashakuntha@gmai.com' },
   { name: 'Dhanushka Lakshitha', email: 'dhanushkal0403@gmai.com' },
-  { name: 'Tharindu', email: 'tharindunanayakkara678@gmail.com' },
+  { name: 'Tharindu Lakshitha', email: 'tharindunanayakkara678@gmail.com' },
 ];
 
 const Footer = () => (
